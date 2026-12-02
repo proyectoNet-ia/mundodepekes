@@ -58,8 +58,8 @@ export const runSystemHealthCheck = async (saveSnapshot = false): Promise<Health
   const dbStart = performance.now();
   try {
     const { error } = await supabase
-      .from('configuracion_sistema')
-      .select('id')
+      .from('config_sistema')
+      .select('clave')
       .limit(1);
     const latency = Math.round(performance.now() - dbStart);
 
