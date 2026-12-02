@@ -14,6 +14,9 @@ import { SystemLogs } from './SystemLogs';
 
 type ConfigSection = 'CATALOGS' | 'INVENTORY' | 'STAFF' | 'SAFETY' | 'BRANDING' | 'OPERATIONS'| 'LOYALTY' | 'SYSTEM_LOGS' | 'MAINTENANCE' | 'PRINTERS';
 
+// Ocultar herramienta destructiva de mantenimiento para todos los perfiles
+const SHOW_MAINTENANCE_SECTION = false;
+
 export const Backoffice: React.FC = () => {
   const { showToast } = useToast();
   const [activeSection, setActiveSection] = useState<ConfigSection>('CATALOGS');
@@ -604,7 +607,9 @@ export const Backoffice: React.FC = () => {
           {currentUserData?.role === 'admin' && (
             <>
               <button className={`${styles.navButton} ${activeSection === 'SYSTEM_LOGS' ? styles.active : ''}`} onClick={() => setActiveSection('SYSTEM_LOGS')}>🪵 Logs y Salud</button>
-              <button className={`${styles.navButton} ${activeSection === 'MAINTENANCE' ? styles.active : ''}`} onClick={() => setActiveSection('MAINTENANCE')}>⚙️ Mantenimiento</button>
+              {SHOW_MAINTENANCE_SECTION && (
+                <button className={`${styles.navButton} ${activeSection === 'MAINTENANCE' ? styles.active : ''}`} onClick={() => setActiveSection('MAINTENANCE')}>⚙️ Mantenimiento</button>
+              )}
             </>
           )}
         </aside>
@@ -982,7 +987,7 @@ export const Backoffice: React.FC = () => {
             </section>
           )}
 
-          {activeSection === 'MAINTENANCE' && (
+          {SHOW_MAINTENANCE_SECTION && activeSection === 'MAINTENANCE' && (
             <section className={styles.configCard}>
               <h3>Herramientas de Mantenimiento</h3>
               <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>Utilice estas herramientas con extrema precaución.</p>
