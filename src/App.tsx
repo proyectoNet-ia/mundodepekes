@@ -18,6 +18,8 @@ import { RemoteAuthBell } from './components/RemoteAuthBell';
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { PortalPage } from './modules/portal/PortalPage';
 import { Birthdays } from './modules/birthdays/Birthdays';
+import { systemLogService } from './lib/systemLogService';
+import { runSystemHealthCheck } from './lib/healthCheckService';
 
 function App() {
   const [activeTab, setActiveTab] = React.useState<'ingresos' | 'dashboard' | 'treasury' | 'analytics' | 'audit' | 'config' | 'records' | 'stock' | 'pos' | 'birthdays'>('dashboard');
@@ -30,7 +32,79 @@ function App() {
 
   React.useEffect(() => {
     userRef.current = user;
+    systemLogService.setUserContext(user ? { id: user.id, email: user.email, role: user.role } : null);
+    if (user && navigator.onLine) {
+      systemLogService.flushPendingLogs();
+    }
   }, [user]);
+
+  React.useEffect(() => {
+    const handleGlobalError = (event: ErrorEvent) => {
+      systemLogService.log({
+        severity: 'ERROR',
+        category: 'RUNTIME',
+        module: event.filename ? event.filename.split('/').pop() || 'Window' : 'Window',
+        message: event.message || 'Error JS no controlado',
+        stack: event.error?.stack || null,
+        context: {
+          lineno: event.lineno,
+          colno: event.colno,
+          filename: event.filename,
+        },
+      });
+    };
+
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const message =
+        reason instanceof Error
+          ? reason.message
+          : typeof reason === 'string'
+            ? reason
+            : JSON.stringify(reason || 'Promesa rechazada sin manejo');
+      systemLogService.log({
+        severity: 'ERROR',
+        category: 'RUNTIME',
+        module: 'Promise',
+        message: `UnhandledRejection: ${message}`,
+        stack: reason instanceof Error ? reason.stack || null : null,
+      });
+    };
+
+    const handleOnlineFlush = () => {
+      if (userRef.current) {
+        systemLogService.flushPendingLogs();
+      }
+    };
+
+    window.addEventListener('error', handleGlobalError);
+    window.addEventListener('unhandledrejection', handleUnhandledRejection);
+    window.addEventListener('online', handleOnlineFlush);
+
+    return () => {
+      window.removeEventListener('error', handleGlobalError);
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
+      window.removeEventListener('online', handleOnlineFlush);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!user) return;
+    const timer = setTimeout(() => {
+      runSystemHealthCheck(false).then((report) => {
+        if (report.overall !== 'OK') {
+          systemLogService.log({
+            severity: report.overall === 'FAIL' ? 'ERROR' : 'WARN',
+            category: 'HEALTH',
+            module: 'StartupHealth',
+            message: `Diagnóstico de arranque [${report.overall}]: ${report.checks.filter((c) => c.status !== 'OK').map((c) => `${c.key}=${c.status} (${c.summary})`).join(' | ')}`,
+            context: { overall: report.overall, checks: report.checks },
+          });
+        }
+      }).catch(() => {});
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [user?.id]);
 
   // Detectar si la URL es /portal (vista pública sin auth) - más flexible con la diagonal
   const isPortalRoute = window.location.pathname.startsWith('/portal');

@@ -10,8 +10,9 @@ import { PortalQR } from '../../components/PortalQR';
 import { useToast } from '../../components/Toast';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PrinterConfig } from './PrinterConfig';
+import { SystemLogs } from './SystemLogs';
 
-type ConfigSection = 'CATALOGS' | 'INVENTORY' | 'STAFF' | 'SAFETY' | 'BRANDING' | 'OPERATIONS'| 'LOYALTY' | 'MAINTENANCE' | 'PRINTERS';
+type ConfigSection = 'CATALOGS' | 'INVENTORY' | 'STAFF' | 'SAFETY' | 'BRANDING' | 'OPERATIONS'| 'LOYALTY' | 'SYSTEM_LOGS' | 'MAINTENANCE' | 'PRINTERS';
 
 export const Backoffice: React.FC = () => {
   const { showToast } = useToast();
@@ -601,11 +602,15 @@ export const Backoffice: React.FC = () => {
           )}
           <button className={`${styles.navButton} ${activeSection === 'PRINTERS' ? styles.active : ''}`} onClick={() => setActiveSection('PRINTERS')}>🖨️ Impresoras</button>
           {currentUserData?.role === 'admin' && (
-            <button className={`${styles.navButton} ${activeSection === 'MAINTENANCE' ? styles.active : ''}`} onClick={() => setActiveSection('MAINTENANCE')}>⚙️ Mantenimiento</button>
+            <>
+              <button className={`${styles.navButton} ${activeSection === 'SYSTEM_LOGS' ? styles.active : ''}`} onClick={() => setActiveSection('SYSTEM_LOGS')}>🪵 Logs y Salud</button>
+              <button className={`${styles.navButton} ${activeSection === 'MAINTENANCE' ? styles.active : ''}`} onClick={() => setActiveSection('MAINTENANCE')}>⚙️ Mantenimiento</button>
+            </>
           )}
         </aside>
         <main className={styles.content}>
           {activeSection === 'PRINTERS' && <PrinterConfig />}
+          {currentUserData?.role === 'admin' && activeSection === 'SYSTEM_LOGS' && <SystemLogs />}
           {currentUserData?.role === 'admin' && activeSection === 'CATALOGS' && (
             // ... (keeping existing catalogs code)
             <section className={styles.configCard}>

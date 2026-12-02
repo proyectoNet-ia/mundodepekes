@@ -1,6 +1,7 @@
 import { OfflineDB, type PendingSync } from './offlineDb';
 import { registerFullEntry, registerInventorySale } from './salesService';
 import { stockService } from './stockService';
+import { systemLogService } from './systemLogService';
 
 type SyncCallback = (count: number) => void;
 
@@ -51,8 +52,20 @@ class SyncService {
                     
                     const retries = (item.retryCount || 0) + 1;
                     item.retryCount = retries;
+                    const willDiscard = !!(err.isValidationError || retries >= 3);
 
-                    if (err.isValidationError || retries >= 3) {
+                    systemLogService.log({
+                        severity: willDiscard ? 'CRITICAL' : 'ERROR',
+                        category: 'SYNC',
+                        module: 'SyncService',
+                        message: willDiscard
+                            ? `Item offline #${item.id} (${item.type}) descartado tras intento ${retries}: ${err?.message || 'Error'}`
+                            : `Fallo sincronizando item #${item.id} (${item.type}, intento ${retries}/3): ${err?.message || 'Error'}`,
+                        stack: err?.stack || null,
+                        context: { itemId: item.id, type: item.type, retryCount: retries, discarded: willDiscard, total: item.data?.total },
+                    });
+
+                    if (willDiscard) {
                         await OfflineDB.deletePending(item.id!);
                         console.warn(`🗑️ Item #${item.id} descartado tras ${retries} intentos fallidos o datos inválidos.`);
                     } else {

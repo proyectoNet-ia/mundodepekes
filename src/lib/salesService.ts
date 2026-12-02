@@ -4,6 +4,7 @@ import { getActiveSession } from './treasuryService';
 import { AuditService } from './auditService';
 import { syncService } from './syncService';
 import { authService } from './authService';
+import { systemLogService } from './systemLogService';
 
 export interface SearchResult {
   id: string;
@@ -444,6 +445,14 @@ export const registerFullEntry = async (data: {
         throw err; // Re-lanzamos si es validación o si ya estamos sincronizando
     }
     console.warn('⚠️ Error de red. Guardando en cola offline:', err);
+    systemLogService.log({
+      severity: 'WARN',
+      category: 'SYNC',
+      module: 'SalesService',
+      message: `Venta de entrada enviada a cola offline por fallo de red: ${err?.message || 'Error'}`,
+      stack: err?.stack || null,
+      context: { total: data.total, paymentMethod: data.paymentMethod, childrenCount: data.children?.length || 0, rolledBackTx: createdTransactionId },
+    });
     const localId = await syncService.enqueue('sale', data);
     return formatOfflineResponse(localId);
   }
@@ -529,6 +538,14 @@ export const registerInventorySale = async (data: {
   } catch (err) {
     if (isSync) throw err;
     console.error('Inventory Sale Error. Saving offline:', err);
+    systemLogService.log({
+      severity: 'WARN',
+      category: 'SYNC',
+      module: 'SalesService',
+      message: `Venta de inventario enviada a cola offline: ${(err as any)?.message || 'Error'}`,
+      stack: (err as any)?.stack || null,
+      context: { total: data.total, paymentMethod: data.paymentMethod, itemsCount: data.items?.length || 0 },
+    });
     const localId = await syncService.enqueue('inventory_sale', data);
     return { success: true, isOffline: true, localId };
   }

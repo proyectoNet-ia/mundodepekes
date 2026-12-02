@@ -400,11 +400,22 @@ export class PrinterService {
                     printerName: deviceSettings.printerName || ''
                 };
 
-                await fetch(endpoint, {
+                const printRes = await fetch(endpoint, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
                 });
+                if (!printRes.ok) {
+                    import('./systemLogService').then(({ systemLogService }) => {
+                        systemLogService.log({
+                            severity: 'WARN',
+                            category: 'PRINTER',
+                            module: 'PrinterService',
+                            message: `Agente de impresión respondió HTTP ${printRes.status} (${deviceRole})`,
+                            context: { endpoint, status: printRes.status, printerName: deviceSettings.printerName || null },
+                        });
+                    }).catch(() => {});
+                }
             } else if (connectionType === 'NETWORK' && deviceSettings?.address) {
                 // Enviar vía raw socket (requiere un proxy o backend intermedio si no hay WebSockets)
                 console.warn('Network printing requires a local gateway.');
@@ -438,8 +449,18 @@ export class PrinterService {
                 }
             }
             return true;
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error in print service:', error);
+            import('./systemLogService').then(({ systemLogService }) => {
+                systemLogService.log({
+                    severity: 'ERROR',
+                    category: 'PRINTER',
+                    module: 'PrinterService',
+                    message: `Fallo al imprimir (${deviceRole}, ${connectionType}): ${error?.message || 'Error'}`,
+                    stack: error?.stack || null,
+                    context: { deviceRole, connectionType, address: deviceSettings?.address || null },
+                });
+            }).catch(() => {});
             return false;
         }
     }

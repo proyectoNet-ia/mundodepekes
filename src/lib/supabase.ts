@@ -17,6 +17,9 @@ const REQUEST_TIMEOUT_MS = 9000;
 export const fetchWithTimeout: typeof fetch = async (input, init) => {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const startedAt = performance.now();
+  const targetUrl = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+  const isSystemLogReq = targetUrl.includes('/system_logs');
 
   const externalSignal = init?.signal;
   const onExternalAbort = () => controller.abort();
@@ -29,7 +32,40 @@ export const fetchWithTimeout: typeof fetch = async (input, init) => {
   }
 
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    if (!isSystemLogReq && response.status >= 500) {
+      const durationMs = Math.round(performance.now() - startedAt);
+      const cleanPath = targetUrl.split('?')[0].replace(supabaseUrl, '');
+      import('./systemLogService').then(({ systemLogService }) => {
+        systemLogService.log({
+          severity: 'ERROR',
+          category: 'SUPABASE',
+          module: 'fetchWithTimeout',
+          message: `HTTP ${response.status} en ${cleanPath || targetUrl} (${durationMs} ms)`,
+          context: { status: response.status, path: cleanPath, method: init?.method || 'GET', durationMs },
+        });
+      }).catch(() => {});
+    }
+    return response;
+  } catch (err: any) {
+    if (!isSystemLogReq) {
+      const durationMs = Math.round(performance.now() - startedAt);
+      const cleanPath = targetUrl.split('?')[0].replace(supabaseUrl, '');
+      const isTimeout = err?.name === 'AbortError';
+      import('./systemLogService').then(({ systemLogService }) => {
+        systemLogService.log({
+          severity: isTimeout ? 'WARN' : 'ERROR',
+          category: 'NETWORK',
+          module: 'fetchWithTimeout',
+          message: isTimeout
+            ? `Timeout (${durationMs} ms) en ${cleanPath || targetUrl}`
+            : `Error de red en ${cleanPath || targetUrl}: ${err?.message || 'Error'}`,
+          stack: err?.stack || null,
+          context: { path: cleanPath, method: init?.method || 'GET', durationMs, name: err?.name },
+        });
+      }).catch(() => {});
+    }
+    throw err;
   } finally {
     clearTimeout(timeoutId);
     externalSignal?.removeEventListener('abort', onExternalAbort);
