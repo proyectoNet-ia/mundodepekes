@@ -65,6 +65,38 @@ export const createPresale = async (data: CreatePresaleInput): Promise<Presale> 
   return presale as Presale;
 };
 
+export interface CreateInternalPresaleInput {
+  cliente_id?: string | null;
+  tutor_nombre: string;
+  tutor_telefono: string;
+  tutor_email?: string;
+  ninos: PresaleChild[];
+  total_estimado: number;
+  notas?: string;
+}
+
+/** Crea una orden de venta / preventa interna desde el panel (Admin / Gerente) para que caja solo cobre */
+export const createInternalPresale = async (data: CreateInternalPresaleInput): Promise<Presale> => {
+  const { data: presale, error } = await supabase
+    .from('preventas')
+    .insert({
+      cliente_id: data.cliente_id || null,
+      tutor_nombre: data.tutor_nombre.trim(),
+      tutor_telefono: data.tutor_telefono.trim(),
+      tutor_email: data.tutor_email?.trim() || null,
+      ninos: data.ninos,
+      total_estimado: data.total_estimado,
+      estado: 'pendiente',
+      telefono_verificado: true,
+      notas: data.notas || 'presale',
+    })
+    .select('id, created_at, expires_at, estado, tutor_nombre, tutor_telefono, tutor_email, ninos, total_estimado, cliente_id, telefono_verificado, notas')
+    .single();
+
+  if (error || !presale) throw error || new Error('Error al crear la orden de venta');
+  return presale as Presale;
+};
+
 /** Obtiene todas las preventas pendientes (para el Dashboard del cajero) */
 export const getPendingPresales = async (): Promise<Presale[]> => {
   const { data, error } = await supabase

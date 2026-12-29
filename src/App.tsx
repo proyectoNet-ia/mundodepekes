@@ -18,11 +18,12 @@ import { RemoteAuthBell } from './components/RemoteAuthBell';
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { PortalPage } from './modules/portal/PortalPage';
 import { Birthdays } from './modules/birthdays/Birthdays';
+import { QuickPresale } from './modules/presale/QuickPresale';
 import { systemLogService } from './lib/systemLogService';
 import { runSystemHealthCheck } from './lib/healthCheckService';
 
 function App() {
-  const [activeTab, setActiveTab] = React.useState<'ingresos' | 'dashboard' | 'treasury' | 'analytics' | 'audit' | 'config' | 'records' | 'stock' | 'pos' | 'birthdays'>('dashboard');
+  const [activeTab, setActiveTab] = React.useState<'ingresos' | 'quick_presale' | 'dashboard' | 'treasury' | 'analytics' | 'audit' | 'config' | 'records' | 'stock' | 'pos' | 'birthdays'>('dashboard');
   const [selectedBirthdayId, setSelectedBirthdayId] = React.useState<string | null>(null);
   const [reentryData, setReentryData] = React.useState<any>(null);
   const [presaleData, setPresaleData] = React.useState<any>(null);
@@ -289,6 +290,9 @@ function App() {
                                 setActiveTab('dashboard');
                             }}
                         />
+                    )}
+                    {activeTab === 'quick_presale' && (user?.role === 'admin' || user?.role === 'gerente') && (
+                        <QuickPresale user={user} onCancel={() => setActiveTab('dashboard')} />
                     )}
                     {activeTab === 'records' && <Records onEntry={handleExternalEntry} />}
                     {activeTab === 'treasury' && <Treasury user={user} onCancel={() => setActiveTab('dashboard')} />}

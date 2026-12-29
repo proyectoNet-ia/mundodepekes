@@ -20,7 +20,8 @@ import {
   faTimes,
   faCloudUploadAlt,
   faKey,
-  faTrashAlt
+  faTrashAlt,
+  faClipboardList
 } from '@fortawesome/free-solid-svg-icons';
 import { syncService } from '../lib/syncService';
 import { OfflineDB } from '../lib/offlineDb';
@@ -29,8 +30,8 @@ import { getSystemSettings } from '../lib/settingsService';
 import { DynamicPinGeneratorModal } from './DynamicPinGeneratorModal';
 
 interface NavigationProps {
-  activeTab: 'ingresos' | 'dashboard' | 'treasury' | 'analytics' | 'audit' | 'config' | 'records' | 'stock' | 'pos' | 'birthdays';
-  setActiveTab: (tab: 'ingresos' | 'dashboard' | 'treasury' | 'analytics' | 'audit' | 'config' | 'records' | 'stock' | 'pos' | 'birthdays') => void;
+  activeTab: 'ingresos' | 'quick_presale' | 'dashboard' | 'treasury' | 'analytics' | 'audit' | 'config' | 'records' | 'stock' | 'pos' | 'birthdays';
+  setActiveTab: (tab: 'ingresos' | 'quick_presale' | 'dashboard' | 'treasury' | 'analytics' | 'audit' | 'config' | 'records' | 'stock' | 'pos' | 'birthdays') => void;
   userRole?: UserRole;
   user?: UserProfile;
 }
@@ -38,6 +39,7 @@ interface NavigationProps {
 const TAB_LABELS: Record<string, string> = {
   dashboard: 'Monitoreo',
   ingresos: 'Ingresos',
+  quick_presale: 'Órdenes / Preventa',
   pos: 'Tienda / POS',
   records: 'Registros',
   treasury: 'Caja / Ventas',
@@ -80,6 +82,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab,
 
     const canSee = (tab: string) => {
         if (tab === 'birthdays') return true;
+        if (tab === 'quick_presale') return userRole === 'admin' || userRole === 'gerente';
         if (userRole === 'admin') return true;
         switch (userRole) {
             case 'gerente':
@@ -117,6 +120,15 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab,
               <div className={styles.tabTextGroup}>
                 <span className={styles.tabTitle}>Ingresos</span>
                 <span className={styles.tabSubtitle}>Nueva Venta y Tickets</span>
+              </div>
+            </button>
+          )}
+          {canSee('quick_presale') && (
+            <button className={`${styles.tab} ${activeTab === 'quick_presale' ? styles.active : ''}`} onClick={() => handleTabSelect('quick_presale')}>
+              <div className={styles.tabIcon}><FontAwesomeIcon icon={faClipboardList} /></div>
+              <div className={styles.tabTextGroup}>
+                <span className={styles.tabTitle}>Órdenes / Preventa</span>
+                <span className={styles.tabSubtitle}>Fila Rápida para Caja</span>
               </div>
             </button>
           )}
