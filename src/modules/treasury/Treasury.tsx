@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import styles from './Treasury.module.css';
-import { getActiveSession, openCash, closeCash, getTransactionsSummary, recordExpense, getExpenses, type CashSession, type Expense, getShiftTransactions, cancelTransaction, getShiftProductsSoldSummary } from '../../lib/treasuryService';
+import { getActiveSession, openCash, closeCash, getTransactionsSummary, recordExpense, getExpenses, type CashSession, type Expense, getShiftTransactions, cancelTransaction, getShiftProductsSoldSummary, getLastSessions } from '../../lib/treasuryService';
 import { ReportService } from '../../lib/reportService';
 import { useToast } from '../../components/Toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCashRegister, faLock, faLockOpen, faCheckCircle, faExclamationTriangle, faMoneyBillWave, faCreditCard, faMinusCircle, faCartArrowDown, faReceipt, faShieldAlt, faTicketAlt, faBan, faTimes, faSpinner, faEye } from '@fortawesome/free-solid-svg-icons';
+import { faCashRegister, faLock, faLockOpen, faCheckCircle, faExclamationTriangle, faMoneyBillWave, faCreditCard, faMinusCircle, faCartArrowDown, faReceipt, faShieldAlt, faTicketAlt, faBan, faTimes, faSpinner, faEye, faPrint } from '@fortawesome/free-solid-svg-icons';
 import { AuthPinModal } from '../../components/AuthPinModal';
 import type { UserProfile } from '../../lib/authService';
 import { PrinterService } from '../../lib/printerService';
@@ -183,6 +183,67 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
     const [montoRealEfectivo, setMontoRealEfectivo] = useState('');
     const [montoRealTarjeta, setMontoRealTarjeta] = useState('');
     const [montoRealTransferencia, setMontoRealTransferencia] = useState('');
+    const [lastClosedSession, setLastClosedSession] = useState<CashSession | null>(null);
+    const [isReprintingLast, setIsReprintingLast] = useState(false);
+
+    useEffect(() => {
+        if (!activeSession) {
+            getLastSessions(5)
+                .then(list => {
+                    const closed = list.find(s => s.estado !== 'abierta' && s.fecha_cierre) || null;
+                    setLastClosedSession(closed);
+                })
+                .catch(() => {});
+        }
+    }, [activeSession]);
+
+    const handleReprintLastClosure = async () => {
+        if (!lastClosedSession) return;
+        setIsReprintingLast(true);
+        try {
+            const [lastSummary, lastExpenses, lastProducts] = await Promise.all([
+                getTransactionsSummary(lastClosedSession.fecha_apertura, lastClosedSession.id),
+                getExpenses(lastClosedSession.id),
+                getShiftProductsSoldSummary(lastClosedSession.fecha_apertura, lastClosedSession.fecha_cierre)
+            ]);
+
+            const esperadoEfectivo = (Number(lastSummary.efectivo) || 0) + Number(lastClosedSession.monto_inicial) - (Number(lastSummary.gastos) || 0);
+            const realEfectivo = Number(lastClosedSession.monto_final_real) || 0;
+            const esperadoTarjeta = Number(lastSummary.tarjeta) || 0;
+            const realTarjeta = Number(lastClosedSession.monto_final_tarjeta_real) || 0;
+
+            const arqueoTicketData = {
+                folio: lastClosedSession.id.substring(0, 8).toUpperCase(),
+                fechaApertura: new Date(lastClosedSession.fecha_apertura).toLocaleString(),
+                fechaCierre: lastClosedSession.fecha_cierre ? new Date(lastClosedSession.fecha_cierre).toLocaleString() : new Date().toLocaleString(),
+                staffEmail: user?.email || 'admin',
+                montoInicial: Number(lastClosedSession.monto_inicial) || 0,
+                ventasEfectivo: Number(lastSummary.efectivo) || 0,
+                ventasTarjeta: esperadoTarjeta,
+                ventasTransferencia: Number(lastSummary.transferencia) || 0,
+                totalGastos: Number(lastSummary.gastos) || 0,
+                gastos: lastExpenses.map(e => ({ concepto: e.descripcion, monto: e.monto })),
+                esperadoEfectivo,
+                realEfectivo,
+                esperadoTarjeta,
+                realTarjeta,
+                diferenciaEfectivo: realEfectivo - esperadoEfectivo,
+                diferenciaTarjeta: realTarjeta - esperadoTarjeta,
+                totalVentas: (Number(lastSummary.efectivo) || 0) + esperadoTarjeta + (Number(lastSummary.transferencia) || 0),
+                ventasNetas: Number(lastSummary.total) || 0,
+                productosVendidos: lastProducts
+            };
+
+            const ticketRaw = PrinterService.formatArqueoTicket(arqueoTicketData);
+            await PrinterService.printRaw(ticketRaw, 'TICKET');
+            showToast(`Último corte reimpreso (${lastProducts.length} productos incluidos).`, 'success', 'Ticket Reimpreso');
+        } catch (err: any) {
+            console.error('Error al reimprimir último corte:', err);
+            showToast(err?.message || 'No se pudo reimprimir el último corte.', 'error');
+        } finally {
+            setIsReprintingLast(false);
+        }
+    };
 
     const handleProceedToConfirmation = () => {
         if (!activeSession) return;
@@ -330,6 +391,18 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
                     {user?.role === 'cajero' ? (
                         <>
                             <p>No hay un turno activo. Comuníquese con el administrador para abrir la caja antes de iniciar operaciones.</p>
+                            {lastClosedSession && (
+                                <button
+                                    type="button"
+                                    className={styles.secondaryNavBtn}
+                                    onClick={handleReprintLastClosure}
+                                    disabled={isReprintingLast}
+                                    style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                                >
+                                    <FontAwesomeIcon icon={isReprintingLast ? faSpinner : faPrint} spin={isReprintingLast} />
+                                    {isReprintingLast ? 'Reimprimiendo...' : 'Reimprimir Último Corte'}
+                                </button>
+                            )}
                             <button className={styles.secondaryNavBtn} onClick={onCancel} style={{ marginTop: '0.5rem' }}>
                                 Volver al Dashboard
                             </button>
@@ -354,6 +427,18 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
                             >
                                 {isLoading ? <FontAwesomeIcon icon={faSpinner} spin /> : 'Abrir Turno Ahora'}
                             </button>
+                            {lastClosedSession && (
+                                <button
+                                    type="button"
+                                    className={styles.secondaryNavBtn}
+                                    onClick={handleReprintLastClosure}
+                                    disabled={isReprintingLast}
+                                    style={{ marginTop: '0.75rem', width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                                >
+                                    <FontAwesomeIcon icon={isReprintingLast ? faSpinner : faPrint} spin={isReprintingLast} />
+                                    {isReprintingLast ? 'Reimprimiendo...' : 'Reimprimir Último Corte'}
+                                </button>
+                            )}
                             <button className={styles.secondaryNavBtn} onClick={onCancel}>
                                 Volver al Dashboard
                             </button>

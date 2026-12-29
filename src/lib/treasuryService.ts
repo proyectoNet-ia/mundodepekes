@@ -476,7 +476,7 @@ export interface ShiftProductItem {
   categoria?: string;
 }
 
-export const getShiftProductsSoldSummary = async (fechaApertura: string): Promise<ShiftProductItem[]> => {
+export const getShiftProductsSoldSummary = async (fechaApertura: string, fechaCierre?: string): Promise<ShiftProductItem[]> => {
   if (!navigator.onLine) {
     return [];
   }
@@ -487,7 +487,7 @@ export const getShiftProductsSoldSummary = async (fechaApertura: string): Promis
 
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const res = await supabase
+        let q = supabase
           .from('movimientos_inventario')
           .select(`
             cantidad,
@@ -501,6 +501,12 @@ export const getShiftProductsSoldSummary = async (fechaApertura: string): Promis
           `)
           .in('tipo', ['salida', 'entrada'])
           .gte('created_at', fechaApertura);
+
+        if (fechaCierre) {
+          q = q.lte('created_at', fechaCierre);
+        }
+
+        const res = await q;
 
         if (!res.error) {
           data = res.data || [];
@@ -530,11 +536,17 @@ export const getShiftProductsSoldSummary = async (fechaApertura: string): Promis
       return [];
     }
 
-    const { data: cancelledTxs } = await supabase
+    let cancelledQuery = supabase
       .from('transacciones')
       .select('id')
       .eq('estado', 'cancelado')
       .gte('fecha', fechaApertura);
+
+    if (fechaCierre) {
+      cancelledQuery = cancelledQuery.lte('fecha', fechaCierre);
+    }
+
+    const { data: cancelledTxs } = await cancelledQuery;
 
     const cancelledFolios = new Set<string>();
     const cancelledIds = new Set<string>();
