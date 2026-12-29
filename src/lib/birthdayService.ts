@@ -34,6 +34,18 @@ export interface NinoCumpleanos {
     };
 }
 
+export interface AbonoCumpleanos {
+    id: string;
+    cumpleanos_id: string;
+    monto: number;
+    metodo_pago: 'efectivo' | 'tarjeta' | 'transferencia';
+    notas?: string | null;
+    arqueo_id?: string | null;
+    transaccion_id?: string | null;
+    registrado_por?: string | null;
+    created_at: string;
+}
+
 export const birthdayService = {
     async getAgendadosYEnCurso() {
         const { data, error } = await supabase
@@ -219,14 +231,19 @@ export const birthdayService = {
         if (error) throw error;
     },
 
-    async registrarTransaccionFinanciera(monto: number, metodoPago: string, paqueteId: string | undefined, descripcion: string) {
-        if (monto <= 0) return;
+    async registrarTransaccionFinanciera(
+        monto: number,
+        metodoPago: string,
+        paqueteId: string | undefined,
+        descripcion: string
+    ): Promise<{ id: string; arqueoId: string | null } | null> {
+        if (monto <= 0) return null;
         try {
             const { getActiveSession } = await import('./treasuryService');
             const { AuditService } = await import('./auditService');
             
             const session = await getActiveSession();
-            const arqueoId = session?.id || null;
+            const arqueoId = session?.id && !session.id.startsWith('OFFLINE-') ? session.id : null;
             
             const { data, error } = await supabase.from('transacciones').insert({
                 total: monto,
@@ -243,12 +260,121 @@ export const birthdayService = {
                     descripcion: `${descripcion} por $ ${monto}`,
                     metadatos: { transaction_id: data.id, arqueo_id: arqueoId, evento_cumpleanos: true }
                 });
+                return { id: data.id, arqueoId };
             } else if (error) {
                 console.error("Error al registrar transaccion financiera de cumpleaños:", error);
             }
         } catch (e) {
             console.error("Fallo al ejecutar registrarTransaccionFinanciera:", e);
         }
+        return null;
+    },
+
+    async getAbonosEvento(cumpleanosId: string): Promise<AbonoCumpleanos[]> {
+        try {
+            const { data, error } = await supabase
+                .from('abonos_cumpleanos')
+                .select('id, cumpleanos_id, monto, metodo_pago, notas, arqueo_id, transaccion_id, registrado_por, created_at')
+                .eq('cumpleanos_id', cumpleanosId)
+                .order('created_at', { ascending: false });
+
+            if (error) {
+                if (error.message.includes('does not exist') || error.message.includes('schema cache')) {
+                    console.warn('⚠️ Tabla abonos_cumpleanos no encontrada aún. Ejecuta 21_create_abonos_cumpleanos.sql.');
+                    return [];
+                }
+                throw error;
+            }
+            return (data || []) as AbonoCumpleanos[];
+        } catch (err) {
+            console.error('Error al cargar abonos del evento:', err);
+            return [];
+        }
+    },
+
+    async registrarAbono(params: {
+        evento: Cumpleanos;
+        monto: number;
+        metodoPago: 'efectivo' | 'tarjeta' | 'transferencia';
+        notas?: string;
+        registradoPor?: string;
+    }): Promise<{
+        evento: Cumpleanos;
+        abono: AbonoCumpleanos | null;
+        transaccionId: string | null;
+        arqueoId: string | null;
+        sinCajaAbierta: boolean;
+        warning?: string;
+    }> {
+        const monto = Number(params.monto);
+        if (!Number.isFinite(monto) || monto <= 0) {
+            throw new Error('El monto del abono debe ser mayor a $0.00');
+        }
+
+        // 1. Registrar en transacciones (refleja de inmediato en el corte de caja del día)
+        const tx = await this.registrarTransaccionFinanciera(
+            monto,
+            params.metodoPago,
+            params.evento.paquete_id,
+            `Abono de cumpleaños (Festejado: ${params.evento.nombre_festejado})${params.notas ? ` - ${params.notas}` : ''}`
+        );
+
+        if (!tx) {
+            throw new Error('No se pudo registrar el cobro en caja (transacciones). Intenta de nuevo.');
+        }
+
+        // 2. Leer el anticipo actual desde BD para evitar sobrescribir abonos concurrentes
+        const { data: currentEv, error: fetchErr } = await supabase
+            .from('eventos_cumpleanos')
+            .select('anticipo_pagado')
+            .eq('id', params.evento.id)
+            .single();
+
+        if (fetchErr) throw fetchErr;
+        const nuevoTotalAnticipo = Number(((Number(currentEv?.anticipo_pagado) || 0) + monto).toFixed(2));
+
+        // 3. Actualizar el total acumulado en eventos_cumpleanos
+        const { data: updatedEv, error: updErr } = await supabase
+            .from('eventos_cumpleanos')
+            .update({ anticipo_pagado: nuevoTotalAnticipo })
+            .eq('id', params.evento.id)
+            .select('id, nombre_festejado, nombre_cliente, telefono_cliente, fecha_evento, hora_inicio, anticipo_pagado, metodo_pago_anticipo, estado, total_final, precio_por_nino, paquete_id, area, created_at, arqueo_id, extras_liquidados, cant_ninos')
+            .single();
+
+        if (updErr) throw updErr;
+
+        // 4. Registrar en historial abonos_cumpleanos
+        let abono: AbonoCumpleanos | null = null;
+        let warning: string | undefined;
+        const { data: abonoData, error: abonoErr } = await supabase
+            .from('abonos_cumpleanos')
+            .insert({
+                cumpleanos_id: params.evento.id,
+                monto,
+                metodo_pago: params.metodoPago,
+                notas: params.notas?.trim() || null,
+                arqueo_id: tx.arqueoId,
+                transaccion_id: tx.id,
+                registrado_por: params.registradoPor || null
+            })
+            .select('id, cumpleanos_id, monto, metodo_pago, notas, arqueo_id, transaccion_id, registrado_por, created_at')
+            .single();
+
+        if (abonoErr) {
+            console.warn('No se pudo guardar historial en abonos_cumpleanos:', abonoErr);
+            warning = 'Abono aplicado en caja y evento, pero falta ejecutar 21_create_abonos_cumpleanos.sql para guardar el historial.';
+        } else {
+            abono = abonoData as AbonoCumpleanos;
+        }
+
+        return {
+            evento: updatedEv as Cumpleanos,
+            abono,
+            transaccionId: tx.id,
+            arqueoId: tx.arqueoId,
+            sinCajaAbierta: !tx.arqueoId,
+            warning
+        };
     },
 
     async getTransaccionLiquidacion(evento: Cumpleanos) {

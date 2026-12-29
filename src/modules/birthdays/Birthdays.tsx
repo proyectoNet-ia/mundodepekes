@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { type UserProfile } from '../../lib/authService';
-import { birthdayService, type Cumpleanos, type NinoCumpleanos } from '../../lib/birthdayService';
+import { birthdayService, type Cumpleanos, type NinoCumpleanos, type AbonoCumpleanos } from '../../lib/birthdayService';
 import { useToast } from '../../components/Toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCakeCandles, faPlus, faTimes, faTrash, faPlay, faCheck, faPen, faPrint, faGear } from '@fortawesome/free-solid-svg-icons';
+import { faCakeCandles, faPlus, faTimes, faTrash, faPlay, faCheck, faPen, faPrint, faGear, faMoneyBillWave, faClockRotateLeft } from '@fortawesome/free-solid-svg-icons';
 import { getPackages, type Package } from '../../lib/packageService';
 import { stockService, type StockItem } from '../../lib/stockService';
 import { PrinterService } from '../../lib/printerService';
@@ -117,6 +117,29 @@ export const Birthdays: React.FC<Props> = ({ user, onCancel, initialSelectedId, 
   const [adminTutor, setAdminTutor] = useState('');
   const [adminTelefono, setAdminTelefono] = useState('');
   const [isAdminAdjusting, setIsAdminAdjusting] = useState(false);
+
+  // Estados para Abonos del Cumpleaños
+  const [abonosEvento, setAbonosEvento] = useState<AbonoCumpleanos[]>([]);
+  const [showAbonoForm, setShowAbonoForm] = useState(false);
+  const [abonoMonto, setAbonoMonto] = useState('');
+  const [abonoMetodo, setAbonoMetodo] = useState<'efectivo' | 'tarjeta' | 'transferencia'>('efectivo');
+  const [abonoNotas, setAbonoNotas] = useState('');
+  const [isRegistrandoAbono, setIsRegistrandoAbono] = useState(false);
+  const [loadingAbonos, setLoadingAbonos] = useState(false);
+  const [cajaAbiertaHoy, setCajaAbiertaHoy] = useState<boolean | null>(null);
+  const [abonoConfirmacion, setAbonoConfirmacion] = useState<{
+    folio: string;
+    monto: number;
+    metodoPago: 'efectivo' | 'tarjeta' | 'transferencia';
+    notas?: string;
+    anticipoAnterior: number;
+    totalAcumulado: number;
+    festejado: string;
+    cliente: string;
+    fechaRegistro: string;
+    sinCajaAbierta: boolean;
+    warning?: string;
+  } | null>(null);
 
   // Estados para Registro de Invitados
   const [ninosCumple, setNinosCumple] = useState<NinoCumpleanos[]>([]);
@@ -329,6 +352,7 @@ export const Birthdays: React.FC<Props> = ({ user, onCancel, initialSelectedId, 
             }
         };
         loadNinos();
+        loadAbonos(ev.id);
 
         if (ev.estado === 'en_curso') {
           setShowLiquidar(true);
@@ -374,10 +398,137 @@ export const Birthdays: React.FC<Props> = ({ user, onCancel, initialSelectedId, 
     }
   };
 
+  const loadAbonos = async (cumpleanosId: string) => {
+    setLoadingAbonos(true);
+    try {
+      const list = await birthdayService.getAbonosEvento(cumpleanosId);
+      setAbonosEvento(list);
+    } finally {
+      setLoadingAbonos(false);
+    }
+  };
+
+  const openAbonoForm = async () => {
+    setShowAbonoForm(true);
+    setAbonoMonto('');
+    setAbonoMetodo('efectivo');
+    setAbonoNotas('');
+    try {
+      const { getActiveSession } = await import('../../lib/treasuryService');
+      const session = await getActiveSession();
+      setCajaAbiertaHoy(Boolean(session?.id && !session.id.startsWith('OFFLINE-')));
+    } catch {
+      setCajaAbiertaHoy(null);
+    }
+  };
+
+  const handleRegistrarAbono = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEvento) return;
+    const montoNum = parseFloat(abonoMonto);
+    if (!Number.isFinite(montoNum) || montoNum <= 0) {
+      showToast('Ingresa un monto de abono válido mayor a $0.', 'warning');
+      return;
+    }
+
+    setIsRegistrandoAbono(true);
+    try {
+      const result = await birthdayService.registrarAbono({
+        evento: selectedEvento,
+        monto: montoNum,
+        metodoPago: abonoMetodo,
+        notas: abonoNotas,
+        registradoPor: user.nombre_completo || user.email
+      });
+
+      const anticipoAnterior = Number(selectedEvento.anticipo_pagado) || 0;
+      const folioCorto = result.transaccionId ? `AB-${result.transaccionId.substring(0, 8).toUpperCase()}` : 'ABONO';
+      const notaLimpia = abonoNotas.trim();
+
+      setSelectedEvento(result.evento);
+      setEventos(prev => prev.map(ev => ev.id === result.evento.id ? result.evento : ev));
+      if (result.abono) {
+        setAbonosEvento(prev => [result.abono!, ...prev]);
+      }
+
+      // Imprimir voucher de abono si hay impresora configurada
+      try {
+        const settings = JSON.parse(localStorage.getItem('printer_settings') || '{}');
+        if (settings.ticketPrinter?.address) {
+          const ticketData = {
+            folio: folioCorto,
+            cliente: selectedEvento.nombre_cliente,
+            telefono: selectedEvento.telefono_cliente,
+            items: [{
+              nino: selectedEvento.nombre_festejado,
+              nombre: `Abono Evento (${selectedEvento.fecha_evento})${notaLimpia ? ` - ${notaLimpia}` : ''}`,
+              precio: montoNum
+            }],
+            subtotal: montoNum,
+            iva: 0,
+            total: montoNum,
+            paymentMethod: abonoMetodo,
+            mensaje: `Abono registrado. Total abonado acumulado: $${Number(result.evento.anticipo_pagado).toFixed(2)}`
+          };
+          const original = PrinterService.formatEpsonTicket(ticketData as any, false);
+          const copia = PrinterService.formatEpsonTicket(ticketData as any, true);
+          await PrinterService.printRaw(original, 'TICKET');
+          await PrinterService.printRaw(copia, 'TICKET');
+          showToast('Voucher de abono impreso.', 'success');
+        }
+      } catch (printErr) {
+        console.error('Error al imprimir voucher de abono:', printErr);
+        showToast('Abono registrado, pero no se pudo imprimir el voucher.', 'warning');
+      }
+
+      if (result.warning) {
+        showToast(result.warning, 'warning');
+      } else if (result.sinCajaAbierta) {
+        showToast(`Abono de $${montoNum.toFixed(2)} registrado. Se vinculará automáticamente al abrir caja hoy.`, 'warning');
+      } else {
+        showToast(`Abono de $${montoNum.toFixed(2)} registrado y reflejado en el corte de caja de hoy.`, 'success');
+      }
+
+      setAbonoConfirmacion({
+        folio: folioCorto,
+        monto: montoNum,
+        metodoPago: abonoMetodo,
+        notas: notaLimpia || undefined,
+        anticipoAnterior,
+        totalAcumulado: Number(result.evento.anticipo_pagado) || 0,
+        festejado: selectedEvento.nombre_festejado,
+        cliente: selectedEvento.nombre_cliente,
+        fechaRegistro: new Date().toLocaleString('es-MX', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        }),
+        sinCajaAbierta: result.sinCajaAbierta,
+        warning: result.warning
+      });
+
+      setShowAbonoForm(false);
+      setAbonoMonto('');
+      setAbonoNotas('');
+    } catch (err: any) {
+      console.error('Error al registrar abono:', err);
+      showToast(err?.message || 'Error al registrar el abono.', 'error');
+    } finally {
+      setIsRegistrandoAbono(false);
+    }
+  };
+
   const openEvento = async (evento: Cumpleanos) => {
       setSelectedEvento(evento);
       setShowLiquidar(false);
       setShowAdminAdjustModal(false);
+      setShowAbonoForm(false);
+      setAbonoMonto('');
+      setAbonoNotas('');
+      setAbonosEvento([]);
+      loadAbonos(evento.id);
       
       const savedExtras = localStorage.getItem(`cumpleanos_extras_${evento.id}`);
       if (savedExtras) {
@@ -1606,12 +1757,177 @@ loadData();
                                         <p>Cuando el festejado y sus invitados lleguen, inicia el evento.</p>
                                     </div>
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', alignItems: 'center' }}>
-                                        <button onClick={handleIniciarEvento} className="btn btn-primary" style={{ padding: '1rem 2rem', fontSize: '1.2rem', background: '#3b82f6', width: '250px' }} disabled={isManaging}>
-                                            <FontAwesomeIcon icon={faPlay} style={{ marginRight: '8px' }} /> Iniciar Evento
-                                        </button>
+                                        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+                                            <button onClick={handleIniciarEvento} className="btn btn-primary" style={{ padding: '1rem 2rem', fontSize: '1.1rem', background: '#3b82f6', minWidth: '210px' }} disabled={isManaging}>
+                                                <FontAwesomeIcon icon={faPlay} style={{ marginRight: '8px' }} /> Iniciar Evento
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => showAbonoForm ? setShowAbonoForm(false) : openAbonoForm()}
+                                                style={{
+                                                    padding: '1rem 1.5rem',
+                                                    fontSize: '1.05rem',
+                                                    fontWeight: 700,
+                                                    background: showAbonoForm ? '#0f766e' : '#10b981',
+                                                    color: 'white',
+                                                    border: 'none',
+                                                    borderRadius: '8px',
+                                                    cursor: 'pointer',
+                                                    minWidth: '190px',
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    gap: '8px'
+                                                }}
+                                                disabled={isManaging || isRegistrandoAbono}
+                                            >
+                                                <FontAwesomeIcon icon={faMoneyBillWave} /> {showAbonoForm ? 'Cerrar Abono' : 'Registrar Abono'}
+                                            </button>
+                                        </div>
+
+                                        {showAbonoForm && (
+                                            <form
+                                                onSubmit={handleRegistrarAbono}
+                                                style={{
+                                                    width: '100%',
+                                                    maxWidth: '480px',
+                                                    background: '#f0fdf4',
+                                                    border: '1px solid #bbf7d0',
+                                                    borderRadius: '10px',
+                                                    padding: '1rem',
+                                                    textAlign: 'left',
+                                                    display: 'grid',
+                                                    gap: '0.75rem'
+                                                }}
+                                            >
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <strong style={{ color: '#166534', fontSize: '0.95rem' }}>
+                                                        <FontAwesomeIcon icon={faMoneyBillWave} style={{ marginRight: '6px' }} />
+                                                        Añadir Abono al Evento
+                                                    </strong>
+                                                    <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 600 }}>
+                                                        Se refleja en el corte de hoy
+                                                    </span>
+                                                </div>
+
+                                                {cajaAbiertaHoy === false && (
+                                                    <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', color: '#92400e', fontSize: '0.8rem', padding: '0.5rem 0.75rem', borderRadius: '6px' }}>
+                                                        Aviso: No hay caja abierta en este momento. El abono se guardará y se vinculará automáticamente al abrir turno hoy.
+                                                    </div>
+                                                )}
+
+                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                                                    <div>
+                                                        <label style={{ display: 'block', marginBottom: '0.25rem', fontWeight: 600, fontSize: '0.85rem', color: '#1e293b' }}>
+                                                            Monto ($)
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            step="0.01"
+                                                            min="0.01"
+                                                            required
+                                                            value={abonoMonto}
+                                                            onChange={(e) => setAbonoMonto(e.target.value)}
+                                                            placeholder="0.00"
+                                                            autoFocus
+                                                            style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid #86efac', background: '#fff' }}
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label style={{ display: 'block', marginBottom: '0.25rem', fontWeight: 600, fontSize: '0.85rem', color: '#1e293b' }}>
+                                                            Método de Pago
+                                                        </label>
+                                                        <select
+                                                            value={abonoMetodo}
+                                                            onChange={(e) => setAbonoMetodo(e.target.value as 'efectivo' | 'tarjeta' | 'transferencia')}
+                                                            style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid #86efac', background: '#fff' }}
+                                                        >
+                                                            <option value="efectivo">Efectivo</option>
+                                                            <option value="tarjeta">Tarjeta (Crédito/Débito)</option>
+                                                            <option value="transferencia">Transferencia</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+
+                                                <div>
+                                                    <label style={{ display: 'block', marginBottom: '0.25rem', fontWeight: 600, fontSize: '0.85rem', color: '#1e293b' }}>
+                                                        Nota / Referencia (opcional)
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={abonoNotas}
+                                                        onChange={(e) => setAbonoNotas(e.target.value)}
+                                                        placeholder="Ej. Abono en efectivo / Ref. transferencia"
+                                                        style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid #86efac', background: '#fff' }}
+                                                    />
+                                                </div>
+
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', color: '#166534', background: '#dcfce7', padding: '0.5rem 0.75rem', borderRadius: '6px' }}>
+                                                    <span>Actual: <strong>${(Number(selectedEvento.anticipo_pagado) || 0).toFixed(2)}</strong></span>
+                                                    <span>+ Nuevo: <strong>${(parseFloat(abonoMonto) || 0).toFixed(2)}</strong></span>
+                                                    <span>= Total: <strong>${((Number(selectedEvento.anticipo_pagado) || 0) + (parseFloat(abonoMonto) || 0)).toFixed(2)}</strong></span>
+                                                </div>
+
+                                                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowAbonoForm(false)}
+                                                        className="btn btn-ghost"
+                                                        disabled={isRegistrandoAbono}
+                                                    >
+                                                        Cancelar
+                                                    </button>
+                                                    <button
+                                                        type="submit"
+                                                        disabled={isRegistrandoAbono || !abonoMonto || parseFloat(abonoMonto) <= 0}
+                                                        style={{
+                                                            background: '#16a34a',
+                                                            color: 'white',
+                                                            border: 'none',
+                                                            padding: '0.55rem 1rem',
+                                                            borderRadius: '8px',
+                                                            fontWeight: 700,
+                                                            cursor: isRegistrandoAbono ? 'not-allowed' : 'pointer'
+                                                        }}
+                                                    >
+                                                        {isRegistrandoAbono ? 'Registrando...' : 'Confirmar Abono'}
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        )}
+
+                                        {(loadingAbonos || abonosEvento.length > 0) && (
+                                            <div style={{ width: '100%', maxWidth: '480px', textAlign: 'left', marginTop: '0.25rem', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '0.75rem' }}>
+                                                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                    <FontAwesomeIcon icon={faClockRotateLeft} /> Historial de Abonos
+                                                </div>
+                                                {loadingAbonos ? (
+                                                    <div style={{ fontSize: '0.8rem', color: '#64748b' }}>Cargando abonos...</div>
+                                                ) : (
+                                                    <div style={{ display: 'grid', gap: '0.4rem', maxHeight: '140px', overflowY: 'auto' }}>
+                                                        {abonosEvento.map(ab => (
+                                                            <div key={ab.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.45rem 0.65rem' }}>
+                                                                <div>
+                                                                    <div style={{ fontWeight: 600, color: '#0f172a', textTransform: 'capitalize' }}>
+                                                                        {ab.metodo_pago}{ab.notas ? ` — ${ab.notas}` : ''}
+                                                                    </div>
+                                                                    <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                                                                        {new Date(ab.created_at).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                                                        {ab.registrado_por ? ` · ${ab.registrado_por}` : ''}
+                                                                    </div>
+                                                                </div>
+                                                                <strong style={{ color: '#15803d', fontSize: '0.88rem' }}>
+                                                                    +${Number(ab.monto).toFixed(2)}
+                                                                </strong>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
                                         
                                         {user.role !== 'cajero' && (
-                                            <div style={{ display: 'flex', gap: '1rem', marginTop: '1.5rem' }}>
+                                            <div style={{ display: 'flex', gap: '1rem', marginTop: '0.75rem' }}>
                                                 <button onClick={startEditing} className="btn btn-secondary" style={{ background: '#f59e0b', color: 'white', border: 'none', padding: '0.5rem 1rem', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 }}>
                                                     ✏️ Editar Información
                                                 </button>
@@ -2534,6 +2850,97 @@ loadData();
                            </button>
                        </div>
                    </form>
+               </div>
+           </div>
+         )}
+
+         {/* MODAL DE CONFIRMACIÓN DE ABONO REGISTRADO */}
+         {abonoConfirmacion && (
+           <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: '1rem' }}>
+               <div style={{ background: '#fff', borderRadius: '14px', width: '100%', maxWidth: '420px', overflow: 'hidden', boxShadow: '0 20px 45px rgba(0,0,0,0.22)' }}>
+                   <div style={{ background: '#f0fdf4', borderBottom: '1px solid #bbf7d0', padding: '1.5rem 1.25rem 1.25rem', textAlign: 'center' }}>
+                       <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#dcfce7', color: '#16a34a', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.6rem', marginBottom: '0.75rem' }}>
+                           <FontAwesomeIcon icon={faCheck} />
+                       </div>
+                       <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#166534' }}>¡Abono Registrado!</h3>
+                       <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: '#15803d' }}>
+                           {abonoConfirmacion.festejado} · {abonoConfirmacion.cliente}
+                       </p>
+                       <div style={{ marginTop: '0.85rem', fontSize: '2rem', fontWeight: 800, color: '#0f172a' }}>
+                           +${abonoConfirmacion.monto.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                       </div>
+                   </div>
+
+                   <div style={{ padding: '1.25rem', display: 'grid', gap: '0.6rem', fontSize: '0.88rem' }}>
+                       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #e2e8f0', paddingBottom: '0.45rem' }}>
+                           <span style={{ color: '#64748b' }}>Folio</span>
+                           <strong style={{ color: '#0f172a' }}>{abonoConfirmacion.folio}</strong>
+                       </div>
+                       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #e2e8f0', paddingBottom: '0.45rem' }}>
+                           <span style={{ color: '#64748b' }}>Método de pago</span>
+                           <strong style={{ color: '#0f172a', textTransform: 'capitalize' }}>{abonoConfirmacion.metodoPago}</strong>
+                       </div>
+                       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #e2e8f0', paddingBottom: '0.45rem' }}>
+                           <span style={{ color: '#64748b' }}>Fecha y hora</span>
+                           <strong style={{ color: '#0f172a' }}>{abonoConfirmacion.fechaRegistro}</strong>
+                       </div>
+                       {abonoConfirmacion.notas && (
+                           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', borderBottom: '1px dashed #e2e8f0', paddingBottom: '0.45rem' }}>
+                               <span style={{ color: '#64748b', flexShrink: 0 }}>Nota</span>
+                               <strong style={{ color: '#0f172a', textAlign: 'right' }}>{abonoConfirmacion.notas}</strong>
+                           </div>
+                       )}
+                       <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.2rem' }}>
+                           <span style={{ color: '#64748b' }}>Abonado anterior</span>
+                           <span style={{ color: '#334155', fontWeight: 600 }}>${abonoConfirmacion.anticipoAnterior.toFixed(2)}</span>
+                       </div>
+                       <div style={{ display: 'flex', justifyContent: 'space-between', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.6rem 0.75rem' }}>
+                           <span style={{ color: '#0f172a', fontWeight: 700 }}>Total acumulado</span>
+                           <strong style={{ color: '#15803d', fontSize: '1rem' }}>${abonoConfirmacion.totalAcumulado.toFixed(2)}</strong>
+                       </div>
+
+                       <div style={{
+                           marginTop: '0.25rem',
+                           padding: '0.55rem 0.75rem',
+                           borderRadius: '8px',
+                           fontSize: '0.8rem',
+                           fontWeight: 600,
+                           textAlign: 'center',
+                           background: abonoConfirmacion.sinCajaAbierta ? '#fef3c7' : '#dcfce7',
+                           color: abonoConfirmacion.sinCajaAbierta ? '#92400e' : '#166534',
+                           border: `1px solid ${abonoConfirmacion.sinCajaAbierta ? '#fcd34d' : '#bbf7d0'}`
+                       }}>
+                           {abonoConfirmacion.sinCajaAbierta
+                               ? 'Pendiente de vincular al abrir caja hoy'
+                               : 'Reflejado en el corte de caja del día'}
+                       </div>
+
+                       {abonoConfirmacion.warning && (
+                           <div style={{ fontSize: '0.78rem', color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '0.5rem 0.7rem' }}>
+                               {abonoConfirmacion.warning}
+                           </div>
+                       )}
+                   </div>
+
+                   <div style={{ padding: '0 1.25rem 1.25rem', display: 'flex', justifyContent: 'center' }}>
+                       <button
+                           type="button"
+                           onClick={() => setAbonoConfirmacion(null)}
+                           style={{
+                               width: '100%',
+                               padding: '0.75rem 1.25rem',
+                               background: '#16a34a',
+                               color: '#fff',
+                               border: 'none',
+                               borderRadius: '8px',
+                               fontSize: '0.95rem',
+                               fontWeight: 700,
+                               cursor: 'pointer'
+                           }}
+                       >
+                           Aceptar
+                       </button>
+                   </div>
                </div>
            </div>
          )}
