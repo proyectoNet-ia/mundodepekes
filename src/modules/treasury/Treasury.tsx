@@ -182,14 +182,18 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
     const [isConfirmingClose, setIsConfirmingClose] = useState(false);
     const [montoRealEfectivo, setMontoRealEfectivo] = useState('');
     const [montoRealTarjeta, setMontoRealTarjeta] = useState('');
+    const [montoRealTransferencia, setMontoRealTransferencia] = useState('');
 
     const handleProceedToConfirmation = () => {
         if (!activeSession) return;
         const realEfectivo = getNumericAmount(montoRealEfectivo);
         const realTarjeta = getNumericAmount(montoRealTarjeta);
+        const realTransferencia = montoRealTransferencia ? getNumericAmount(montoRealTransferencia) : 0;
         
         if (!montoRealEfectivo || isNaN(realEfectivo)) return showToast('Ingrese el monto físico de efectivo.', 'warning', 'Arqueo Erróneo');
         if (!montoRealTarjeta || isNaN(realTarjeta)) return showToast('Ingrese el monto total en vouchers de tarjeta.', 'warning', 'Arqueo Erróneo');
+        if ((summary.transferencia || 0) > 0 && !montoRealTransferencia) return showToast('Ingrese el monto total verificado en transferencias.', 'warning', 'Arqueo Erróneo');
+        if (isNaN(realTransferencia)) return showToast('Monto de transferencias inválido.', 'warning', 'Arqueo Erróneo');
 
         setIsConfirmingClose(true);
     };
@@ -198,17 +202,22 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
         if (!activeSession) return;
         const realEfectivo = getNumericAmount(montoRealEfectivo);
         const realTarjeta = getNumericAmount(montoRealTarjeta);
+        const realTransferencia = montoRealTransferencia ? getNumericAmount(montoRealTransferencia) : 0;
         
         if (!montoRealEfectivo || isNaN(realEfectivo)) return showToast('Ingrese el monto físico de efectivo.', 'warning', 'Arqueo Erróneo');
         if (!montoRealTarjeta || isNaN(realTarjeta)) return showToast('Ingrese el monto total en vouchers de tarjeta.', 'warning', 'Arqueo Erróneo');
+        if ((summary.transferencia || 0) > 0 && !montoRealTransferencia) return showToast('Ingrese el monto total verificado en transferencias.', 'warning', 'Arqueo Erróneo');
+        if (isNaN(realTransferencia)) return showToast('Monto de transferencias inválido.', 'warning', 'Arqueo Erróneo');
 
         setIsLoading(true);
         try {
             const { estado: estadoFinal } = await closeCash(activeSession.id, {
                 efectivo: summary.efectivo,
                 tarjeta: summary.tarjeta,
+                transferencia: summary.transferencia || 0,
                 realEfectivo: realEfectivo,
                 realTarjeta: realTarjeta,
+                realTransferencia: realTransferencia,
                 obs: obs
             });
             
@@ -217,6 +226,8 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
                 ...activeSession,
                 monto_final_real: realEfectivo,
                 monto_final_tarjeta_real: realTarjeta,
+                monto_final_transferencia_esperado: summary.transferencia || 0,
+                monto_final_transferencia_real: realTransferencia,
                 estado: estadoFinal
             };
             await ReportService.generateClosureReport(closingSession, summary, 'PDF');
@@ -530,6 +541,20 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
                                                     {numeroALetras(getNumericAmount(montoRealTarjeta))}
                                                 </div>
                                             </div>
+
+                                            <hr style={{ border: 'none', borderTop: '1px dashed #cbd5e1', margin: '0.75rem 0' }} />
+
+                                            <div>
+                                                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                                    <FontAwesomeIcon icon={faMoneyBillWave} style={{ color: '#8b5cf6' }} /> Transferencias Declaradas:
+                                                </span>
+                                                <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', margin: '0.2rem 0' }}>
+                                                    ${(montoRealTransferencia ? getNumericAmount(montoRealTransferencia) : 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </div>
+                                                <div style={{ fontSize: '0.85rem', color: '#7c3aed', fontWeight: 600, fontStyle: 'italic', background: 'rgba(139, 92, 246, 0.06)', padding: '0.35rem 0.6rem', borderRadius: '6px', borderLeft: '3px solid #8b5cf6' }}>
+                                                    {numeroALetras(montoRealTransferencia ? getNumericAmount(montoRealTransferencia) : 0)}
+                                                </div>
+                                            </div>
                                         </div>
 
                                         <p style={{ fontSize: '0.8rem', color: '#64748b', textAlign: 'center', margin: '0 0 1.25rem' }}>
@@ -590,7 +615,7 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
 
                                         <div className={styles.inputGrid}>
                                             <div className={styles.inputGroup}>
-                                                <label>Efectivo contado (Físico)</label>
+                                                <label>Dinero en Efectivo (Físico)</label>
                                                 <div className={styles.inputWithIcon}>
                                                     <span>$</span>
                                                     <input 
@@ -604,13 +629,26 @@ export const Treasury: React.FC<TreasuryProps> = ({ user, onCancel }) => {
                                                 </div>
                                             </div>
                                             <div className={styles.inputGroup}>
-                                                <label>Vouchers Tarjeta (Total)</label>
+                                                <label>Pago con Tarjeta (Vouchers)</label>
                                                 <div className={styles.inputWithIcon}>
                                                     <span>$</span>
                                                     <input 
                                                         type="text" 
                                                         value={montoRealTarjeta}
                                                         onChange={(e) => setMontoRealTarjeta(formatMoney(e.target.value))}
+                                                        onFocus={(e) => e.target.select()}
+                                                        placeholder="0.00"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className={styles.inputGroup}>
+                                                <label>Transferencia (Verificadas)</label>
+                                                <div className={styles.inputWithIcon}>
+                                                    <span>$</span>
+                                                    <input 
+                                                        type="text" 
+                                                        value={montoRealTransferencia}
+                                                        onChange={(e) => setMontoRealTransferencia(formatMoney(e.target.value))}
                                                         onFocus={(e) => e.target.select()}
                                                         placeholder="0.00"
                                                     />

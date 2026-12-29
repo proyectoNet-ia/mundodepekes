@@ -12,8 +12,10 @@ export interface CashSession {
   monto_inicial: number;
   monto_final_efectivo_esperado: number;
   monto_final_tarjeta_esperado: number;
+  monto_final_transferencia_esperado?: number;
   monto_final_real?: number;
   monto_final_tarjeta_real?: number;
+  monto_final_transferencia_real?: number;
   observaciones?: string;
   estado: CashSessionStatus;
 }
@@ -347,8 +349,10 @@ export const getExpenses = async (arqueoId: string): Promise<Expense[]> => {
 export const closeCash = async (id: string, data: {
   efectivo: number;
   tarjeta: number;
+  transferencia?: number;
   realEfectivo: number;
   realTarjeta: number;
+  realTransferencia?: number;
   obs?: string;
 }) => {
   // 1. Obtener la sesión actual para tener el fondo inicial
@@ -373,46 +377,67 @@ export const closeCash = async (id: string, data: {
   // 3. Calculo: Esperado = Inicial + VentasEfectivo - Gastos
   const montoInicial = Number(arqueoData.monto_inicial);
   const esperadoEfectivo = montoInicial + data.efectivo - totalGastos;
+  const esperadoTransferencia = Number(data.transferencia) || 0;
+  const realTransferencia = Number(data.realTransferencia) || 0;
   
   const diferenciaEfectivo = Math.abs(data.realEfectivo - esperadoEfectivo); 
   const diferenciaTarjeta = Math.abs(data.realTarjeta - data.tarjeta);
-  const estadoFinal: CashSessionStatus = (diferenciaEfectivo > 100 || diferenciaTarjeta > 100) ? 'auditoria' : 'corte_cerrado';
+  const diferenciaTransferencia = Math.abs(realTransferencia - esperadoTransferencia);
+  const estadoFinal: CashSessionStatus = (diferenciaEfectivo > 100 || diferenciaTarjeta > 100 || diferenciaTransferencia > 100) ? 'auditoria' : 'corte_cerrado';
 
-  const { error } = await supabase
+  const baseCloseUpdate = {
+    fecha_cierre: new Date().toISOString(),
+    monto_final_efectivo_esperado: data.efectivo,
+    monto_final_tarjeta_esperado: data.tarjeta,
+    monto_final_real: data.realEfectivo,
+    monto_final_tarjeta_real: data.realTarjeta,
+    observaciones: data.obs,
+    estado: estadoFinal
+  };
+
+  let { error } = await supabase
     .from('arqueos_caja')
     .update({
-      fecha_cierre: new Date().toISOString(),
-      monto_final_efectivo_esperado: data.efectivo,
-      monto_final_tarjeta_esperado: data.tarjeta,
-      monto_final_real: data.realEfectivo,
-      monto_final_tarjeta_real: data.realTarjeta,
-      observaciones: data.obs,
-      estado: estadoFinal
+      ...baseCloseUpdate,
+      monto_final_transferencia_esperado: esperadoTransferencia,
+      monto_final_transferencia_real: realTransferencia
     })
     .eq('id', id);
+
+  if (error && (error.message.includes('column') || error.message.includes('schema cache'))) {
+    console.warn('⚠️ Columnas de transferencia no encontradas en arqueos_caja. Ejecuta 22_add_transferencia_to_arqueos.sql.');
+    const retry = await supabase
+      .from('arqueos_caja')
+      .update(baseCloseUpdate)
+      .eq('id', id);
+    error = retry.error;
+  }
 
   if (error) throw error;
   
   await AuditService.log({
     accion: estadoFinal === 'auditoria' ? 'DISCREPANCIA' : 'CIERRE',
     modulo: 'TESORERIA',
-    descripcion: `Cierre de caja ${id}. Dif Efectivo: $ ${diferenciaEfectivo.toFixed(2)}, Dif Tarjeta: $ ${diferenciaTarjeta.toFixed(2)}. ${data.obs || ''}`,
+    descripcion: `Cierre de caja ${id}. Dif Efectivo: $ ${diferenciaEfectivo.toFixed(2)}, Dif Tarjeta: $ ${diferenciaTarjeta.toFixed(2)}, Dif Transferencia: $ ${diferenciaTransferencia.toFixed(2)}. ${data.obs || ''}`,
     metadatos: { 
         arqueo_id: id, 
         diferenciaEfectivo, 
         diferenciaTarjeta,
+        diferenciaTransferencia,
         realEfectivo: data.realEfectivo, 
         esperadoEfectivo,
         realTarjeta: data.realTarjeta,
-        esperadoTarjeta: data.tarjeta
+        esperadoTarjeta: data.tarjeta,
+        realTransferencia,
+        esperadoTransferencia
     },
     severidad: estadoFinal === 'auditoria' ? 'CRITICAL' : 'INFO'
   });
 
   const title = estadoFinal === 'auditoria' ? '⚠️ DISCREPANCIA EN CIERRE' : '🔒 Caja Cerrada';
   const msg = estadoFinal === 'auditoria' 
-    ? `Cierre con discrepancia. Efectivo: $${diferenciaEfectivo.toFixed(2)} | Tarjeta: $${diferenciaTarjeta.toFixed(2)}`
-    : `Turno finalizado. Efectivo Real: $${data.realEfectivo.toFixed(2)} | Tarjeta Real: $${data.realTarjeta.toFixed(2)}.`;
+    ? `Cierre con discrepancia. Efectivo: $${diferenciaEfectivo.toFixed(2)} | Tarjeta: $${diferenciaTarjeta.toFixed(2)} | Transf.: $${diferenciaTransferencia.toFixed(2)}`
+    : `Turno finalizado. Efectivo Real: $${data.realEfectivo.toFixed(2)} | Tarjeta Real: $${data.realTarjeta.toFixed(2)} | Transf. Real: $${realTransferencia.toFixed(2)}.`;
 
   await notificationsService.notify('cash_close', title, msg, { arqueo_id: id, diferenciaEfectivo, diferenciaTarjeta, estado: estadoFinal });
 
