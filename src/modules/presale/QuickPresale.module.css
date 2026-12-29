@@ -1,0 +1,113 @@
+.container {
+  padding: 1.25rem;
+  max-width: 1200px;
+  margin: 0 auto;
+  display: grid;
+  gap: 1.25rem;
+}
+
+.mainGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.newClientGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.addChildGrid {
+  display: grid;
+  grid-template-columns: 1fr 90px auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.childPkgRow {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.75rem;
+  display: grid;
+  grid-template-columns: 1fr minmax(180px, 1.2fr) auto auto;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.childPrice {
+  color: #15803d;
+  font-size: 0.92rem;
+  min-width: 64px;
+  text-align: right;
+  font-weight: 700;
+}
+
+.submitRow {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.submitBtn {
+  border: none;
+  border-radius: 10px;
+  padding: 0.85rem 1.5rem;
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .container {
+    padding: 0.85rem;
+    gap: 1rem;
+  }
+
+  .mainGrid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .newClientGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .addChildGrid {
+    grid-template-columns: 1fr 72px auto;
+  }
+
+  .childPkgRow {
+    grid-template-columns: 1fr auto;
+    gap: 0.5rem;
+  }
+
+  .childPkgSelect {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .childPrice {
+    text-align: left;
+    min-width: 0;
+  }
+
+  .submitRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .submitBtn {
+    width: 100%;
+  }
+}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import styles from './QuickPresale.module.css';
 import { type UserProfile } from '../../lib/authService';
 import { supabase } from '../../lib/supabase';
 import { getPackages, type Package } from '../../lib/packageService';
@@ -316,7 +317,7 @@ export const QuickPresale: React.FC<QuickPresaleProps> = ({ user, onCancel }) =>
   };
 
   return (
-    <div style={{ padding: '1.25rem', maxWidth: '1200px', margin: '0 auto', display: 'grid', gap: '1.25rem' }}>
+    <div className={styles.container}>
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
@@ -364,7 +365,7 @@ export const QuickPresale: React.FC<QuickPresaleProps> = ({ user, onCancel }) =>
           </div>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.7fr) minmax(260px, 1fr)', gap: '1.25rem', alignItems: 'start' }}>
+        <div className={styles.mainGrid}>
           {/* Panel principal */}
           <div style={{ background: '#fff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '1.25rem', display: 'grid', gap: '1.25rem' }}>
             {!selectedTutor && !isNewClient ? (
@@ -460,7 +461,7 @@ export const QuickPresale: React.FC<QuickPresaleProps> = ({ user, onCancel }) =>
                 </div>
 
                 {isNewClient && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div className={styles.newClientGrid}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Nombre del Tutor</label>
                       <input
@@ -527,7 +528,7 @@ export const QuickPresale: React.FC<QuickPresaleProps> = ({ user, onCancel }) =>
                   <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#475569' }}>
                     {isNewClient ? 'Agregar niño(a)' : 'Agregar niño adicional / invitado'}
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px auto', gap: '0.5rem', alignItems: 'center' }}>
+                  <div className={styles.addChildGrid}>
                     <input
                       type="text"
                       value={newChildName}
@@ -561,12 +562,13 @@ export const QuickPresale: React.FC<QuickPresaleProps> = ({ user, onCancel }) =>
                     {selectedChildren.map((child) => {
                       const pkg = getPackageById(child.paquete_id);
                       return (
-                        <div key={child.key} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '0.75rem', display: 'grid', gridTemplateColumns: '1fr minmax(180px, 1.2fr) auto auto', gap: '0.65rem', alignItems: 'center' }}>
+                        <div key={child.key} className={styles.childPkgRow}>
                           <div>
                             <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>{child.nombre}</div>
                             <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{child.edad} años{child.isNew ? ' · Nuevo' : ''}</div>
                           </div>
                           <select
+                            className={styles.childPkgSelect}
                             value={child.paquete_id}
                             onChange={(e) => updateChildPackage(child.key, e.target.value)}
                             style={{ padding: '0.55rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.85rem' }}
@@ -577,7 +579,7 @@ export const QuickPresale: React.FC<QuickPresaleProps> = ({ user, onCancel }) =>
                               </option>
                             ))}
                           </select>
-                          <strong style={{ color: '#15803d', fontSize: '0.92rem', minWidth: '64px', textAlign: 'right' }}>
+                          <strong className={styles.childPrice}>
                             ${pkg ? Number(pkg.precio).toFixed(2) : '0.00'}
                           </strong>
                           <button
@@ -595,27 +597,19 @@ export const QuickPresale: React.FC<QuickPresaleProps> = ({ user, onCancel }) =>
                 )}
 
                 {/* Resumen y botón enviar */}
-                <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div className={styles.submitRow}>
                   <div>
                     <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 700 }}>TOTAL ESTIMADO EN CAJA</div>
                     <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0f172a' }}>${totalEstimado.toFixed(2)}</div>
                   </div>
                   <button
                     type="button"
+                    className={styles.submitBtn}
                     onClick={handleSubmitOrder}
                     disabled={isSubmitting || selectedChildren.length === 0}
                     style={{
                       background: isSubmitting || selectedChildren.length === 0 ? '#93c5fd' : '#2563eb',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: '10px',
-                      padding: '0.85rem 1.5rem',
-                      fontWeight: 800,
-                      fontSize: '0.95rem',
                       cursor: isSubmitting || selectedChildren.length === 0 ? 'not-allowed' : 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
                     }}
                   >
                     <FontAwesomeIcon icon={isSubmitting ? faSpinner : faPaperPlane} spin={isSubmitting} />
