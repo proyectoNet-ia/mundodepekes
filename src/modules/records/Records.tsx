@@ -4,9 +4,10 @@ import styles from './Records.module.css';
 import { supabase } from '../../lib/supabase';
 import { getActiveSessions } from '../../lib/sessionService';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faSearch, faUser, faChild, faEllipsisV, faTimes, faTicket, faChevronLeft, faChevronRight, faLock, faPlus, faTrash, faEdit, faUserSlash, faCheckCircle, faPhone, faUserPlus, faExchangeAlt } from '@fortawesome/free-solid-svg-icons';
+import { faSearch, faUser, faChild, faEllipsisV, faTimes, faTicket, faChevronLeft, faChevronRight, faLock, faPlus, faTrash, faEdit, faUserSlash, faCheckCircle, faPhone, faUserPlus, faExchangeAlt, faExclamationTriangle, faSpinner } from '@fortawesome/free-solid-svg-icons';
 import { useToast } from '../../components/Toast';
 import { MergeCustomersModal } from '../../components/MergeCustomersModal';
+import { AuditService } from '../../lib/auditService';
 
 // Capitaliza nombres propios respetando preposiciones en español
 const LOWERCASE_WORDS = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'o', 'a', 'en']);
@@ -128,6 +129,13 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
     const [isSaving, setIsSaving]   = useState(false);
     const [activeChildIds, setActiveChildIds] = useState<Set<string>>(new Set());
     const [mergeSource, setMergeSource] = useState<RecordData | null>(null);
+
+    // Delete states
+    const [deleteItem, setDeleteItem] = useState<RecordData | null>(null);
+    const [deleteStats, setDeleteStats] = useState({ ninos: 0, sesiones: 0, transacciones: 0, preventas: 0, hasActiveChild: false });
+    const [loadingDeleteStats, setLoadingDeleteStats] = useState(false);
+    const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
     // New Registration states
     const [showRegistrationModal, setShowRegistrationModal] = useState(false);
@@ -339,6 +347,143 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
         }
     };
 
+    const openDeleteModal = async (item: RecordData) => {
+        setMenuOpenId(null);
+        setDeleteItem(item);
+        setDeleteConfirmed(false);
+        setDeleteStats({ ninos: 0, sesiones: 0, transacciones: 0, preventas: 0, hasActiveChild: false });
+        setLoadingDeleteStats(true);
+
+        try {
+            if (item.type === 'child') {
+                const { count: sesionesCount } = await supabase
+                    .from('sesiones')
+                    .select('id', { count: 'exact', head: true })
+                    .eq('nino_id', item.id);
+
+                setDeleteStats({
+                    ninos: 0,
+                    sesiones: sesionesCount || 0,
+                    transacciones: 0,
+                    preventas: 0,
+                    hasActiveChild: activeChildIds.has(item.id)
+                });
+            } else {
+                const [ninosRes, transRes, prevRes] = await Promise.all([
+                    supabase.from('ninos').select('id').eq('cliente_id', item.id),
+                    supabase.from('transacciones').select('id', { count: 'exact', head: true }).eq('cliente_id', item.id),
+                    supabase.from('preventas').select('id', { count: 'exact', head: true }).eq('cliente_id', item.id)
+                ]);
+
+                const kidIds = (ninosRes.data || []).map((n: any) => n.id);
+                const hasActiveChild = kidIds.some((id: string) => activeChildIds.has(id));
+                let sesionesCount = 0;
+
+                if (kidIds.length > 0) {
+                    const { count } = await supabase
+                        .from('sesiones')
+                        .select('id', { count: 'exact', head: true })
+                        .in('nino_id', kidIds);
+                    sesionesCount = count || 0;
+                }
+
+                setDeleteStats({
+                    ninos: kidIds.length,
+                    sesiones: sesionesCount,
+                    transacciones: transRes.count || 0,
+                    preventas: prevRes.count || 0,
+                    hasActiveChild
+                });
+            }
+        } catch (err) {
+            console.error('Error al verificar dependencias:', err);
+            showToast('No se pudieron verificar los registros asociados', 'warning');
+        } finally {
+            setLoadingDeleteStats(false);
+        }
+    };
+
+    const handleConfirmDelete = async () => {
+        if (!deleteItem || !deleteConfirmed || deleteStats.hasActiveChild) return;
+        setIsDeleting(true);
+
+        try {
+            if (deleteItem.type === 'child') {
+                if (deleteStats.sesiones > 0) {
+                    const { error: unlinkErr } = await supabase
+                        .from('sesiones')
+                        .update({ nino_id: null })
+                        .eq('nino_id', deleteItem.id);
+                    if (unlinkErr) throw unlinkErr;
+                }
+
+                const { error: delErr } = await supabase
+                    .from('ninos')
+                    .delete()
+                    .eq('id', deleteItem.id);
+                if (delErr) throw delErr;
+            } else {
+                const { data: kidRows } = await supabase
+                    .from('ninos')
+                    .select('id')
+                    .eq('cliente_id', deleteItem.id);
+                const kidIds = (kidRows || []).map((k: any) => k.id);
+
+                if (kidIds.length > 0) {
+                    const { error: sesErr } = await supabase
+                        .from('sesiones')
+                        .update({ nino_id: null })
+                        .in('nino_id', kidIds);
+                    if (sesErr) throw sesErr;
+                }
+
+                if (deleteStats.transacciones > 0) {
+                    const { error: txErr } = await supabase
+                        .from('transacciones')
+                        .update({ cliente_id: null })
+                        .eq('cliente_id', deleteItem.id);
+                    if (txErr) throw txErr;
+                }
+
+                if (deleteStats.preventas > 0) {
+                    const { error: prevErr } = await supabase
+                        .from('preventas')
+                        .update({ cliente_id: null })
+                        .eq('cliente_id', deleteItem.id);
+                    if (prevErr) throw prevErr;
+                }
+
+                const { error: delErr } = await supabase
+                    .from('clientes')
+                    .delete()
+                    .eq('id', deleteItem.id);
+                if (delErr) throw delErr;
+            }
+
+            await AuditService.log({
+                accion: 'ELIMINAR' as any,
+                modulo: 'ADMIN',
+                descripcion: `Registro eliminado (${deleteItem.type === 'tutor' ? 'Tutor' : 'Niño'}): ${deleteItem.name} (#${deleteItem.id.substring(0, 8).toUpperCase()})`,
+                metadatos: {
+                    tipo: deleteItem.type,
+                    id: deleteItem.id,
+                    nombre: deleteItem.name,
+                    dependencias_desvinculadas: deleteStats
+                }
+            });
+
+            showToast(`${deleteItem.type === 'tutor' ? 'Tutor' : 'Niño'} eliminado correctamente`, 'success');
+            setDeleteItem(null);
+            setDeleteConfirmed(false);
+            fetchData();
+        } catch (err: any) {
+            console.error('Error al eliminar registro:', err);
+            showToast(err?.message || 'Error al eliminar el registro', 'error');
+        } finally {
+            setIsDeleting(false);
+        }
+    };
+
     const toggleMenu = (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
         if (menuOpenId === id) { setMenuOpenId(null); return; }
         const rect = e.currentTarget.getBoundingClientRect();
@@ -525,6 +670,13 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
                                                              <FontAwesomeIcon icon={faExchangeAlt} /> Fusionar
                                                          </button>
                                                      )}
+                                                     <button
+                                                         className={styles.menuItem}
+                                                         style={{ color: '#dc2626' }}
+                                                         onClick={() => openDeleteModal(item)}
+                                                     >
+                                                         <FontAwesomeIcon icon={faTrash} /> Eliminar
+                                                     </button>
                                                  </div>
                                              )}
                                         </div>
@@ -789,6 +941,122 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
                 onClose={() => setMergeSource(null)}
                 onSuccess={fetchData}
             />
+
+            {deleteItem && (
+                <div
+                    style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1200, padding: '1rem' }}
+                    onClick={() => !isDeleting && setDeleteItem(null)}
+                >
+                    <div
+                        style={{ background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '460px', overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div style={{ background: '#fef2f2', borderBottom: '1px solid #fecaca', padding: '1.25rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#991b1b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <FontAwesomeIcon icon={faTrash} /> Eliminar {deleteItem.type === 'tutor' ? 'Tutor' : 'Niño'}
+                            </h3>
+                            <button
+                                onClick={() => setDeleteItem(null)}
+                                disabled={isDeleting}
+                                style={{ background: 'none', border: 'none', color: '#991b1b', cursor: 'pointer', fontSize: '1.1rem' }}
+                            >
+                                <FontAwesomeIcon icon={faTimes} />
+                            </button>
+                        </div>
+
+                        <div style={{ padding: '1.25rem 1.5rem', display: 'grid', gap: '0.85rem' }}>
+                            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: '4px solid #ef4444', borderRadius: '10px', padding: '0.9rem 1rem' }}>
+                                <div style={{ fontWeight: 800, fontSize: '1.05rem', color: '#0f172a' }}>{deleteItem.name}</div>
+                                <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.2rem' }}>
+                                    {deleteItem.type === 'tutor' ? 'Tutor / Responsable' : 'Niño(a)'} · ID: #{deleteItem.id.substring(0, 8).toUpperCase()}
+                                </div>
+                            </div>
+
+                            {loadingDeleteStats ? (
+                                <div style={{ fontSize: '0.85rem', color: '#64748b', textAlign: 'center', padding: '0.5rem' }}>
+                                    <FontAwesomeIcon icon={faSpinner} spin /> Verificando registros asociados...
+                                </div>
+                            ) : (
+                                <>
+                                    <div style={{ fontSize: '0.85rem', color: '#334155', display: 'grid', gap: '0.3rem' }}>
+                                        {deleteItem.type === 'tutor' && (
+                                            <div>• Niños registrados (se eliminarán): <strong>{deleteStats.ninos}</strong></div>
+                                        )}
+                                        <div>• Sesiones históricas (se desvincularán, no se borran): <strong>{deleteStats.sesiones}</strong></div>
+                                        {deleteItem.type === 'tutor' && (
+                                            <>
+                                                <div>• Transacciones / ventas (se desvincularán, no se borran): <strong>{deleteStats.transacciones}</strong></div>
+                                                <div>• Preventas asociadas (se desvincularán): <strong>{deleteStats.preventas}</strong></div>
+                                            </>
+                                        )}
+                                    </div>
+
+                                    {deleteStats.hasActiveChild && (
+                                        <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', color: '#92400e', borderRadius: '8px', padding: '0.7rem 0.9rem', fontSize: '0.83rem', fontWeight: 600 }}>
+                                            <FontAwesomeIcon icon={faExclamationTriangle} style={{ marginRight: '6px' }} />
+                                            No se puede eliminar porque {deleteItem.type === 'tutor' ? 'uno de sus niños está' : 'el niño está'} actualmente dentro de sala. Dale salida primero.
+                                        </div>
+                                    )}
+
+                                    {!deleteStats.hasActiveChild && deleteItem.type === 'tutor' && (deleteStats.transacciones > 0 || deleteStats.sesiones > 0) && (
+                                        <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', borderRadius: '8px', padding: '0.7rem 0.9rem', fontSize: '0.8rem' }}>
+                                            Si solo se trata de un registro duplicado, es recomendable usar <strong>Fusionar</strong> para conservar el historial unido en un solo tutor.
+                                        </div>
+                                    )}
+
+                                    {!deleteStats.hasActiveChild && (
+                                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.55rem', fontSize: '0.83rem', color: '#334155', cursor: 'pointer', marginTop: '0.2rem' }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={deleteConfirmed}
+                                                onChange={e => setDeleteConfirmed(e.target.checked)}
+                                                style={{ marginTop: '2px' }}
+                                            />
+                                            <span>Entiendo que esta acción es permanente y no se puede deshacer.</span>
+                                        </label>
+                                    )}
+                                </>
+                            )}
+                        </div>
+
+                        <div style={{ padding: '1rem 1.5rem', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                            <button
+                                className="btn btn-ghost"
+                                onClick={() => setDeleteItem(null)}
+                                disabled={isDeleting}
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                onClick={handleConfirmDelete}
+                                disabled={loadingDeleteStats || deleteStats.hasActiveChild || !deleteConfirmed || isDeleting}
+                                style={{
+                                    background: loadingDeleteStats || deleteStats.hasActiveChild || !deleteConfirmed || isDeleting ? '#fca5a5' : '#dc2626',
+                                    color: '#fff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '0.6rem 1.15rem',
+                                    fontWeight: 700,
+                                    cursor: loadingDeleteStats || deleteStats.hasActiveChild || !deleteConfirmed || isDeleting ? 'not-allowed' : 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '6px'
+                                }}
+                            >
+                                {isDeleting ? (
+                                    <>
+                                        <FontAwesomeIcon icon={faSpinner} spin /> Eliminando...
+                                    </>
+                                ) : (
+                                    <>
+                                        <FontAwesomeIcon icon={faTrash} /> Eliminar definitivamente
+                                    </>
+                                )}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
