@@ -482,23 +482,51 @@ export const getShiftProductsSoldSummary = async (fechaApertura: string): Promis
   }
 
   try {
-    const { data, error } = await supabase
-      .from('movimientos_inventario')
-      .select(`
-        cantidad,
-        tipo,
-        motivo,
-        created_at,
-        inventario (
-          nombre,
-          categoria
-        )
-      `)
-      .in('tipo', ['salida', 'entrada'])
-      .gte('created_at', fechaApertura);
+    let data: any[] | null = null;
+    let lastError: any = null;
 
-    if (error) {
-      console.error('Error fetching shift products sold summary:', error);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await supabase
+          .from('movimientos_inventario')
+          .select(`
+            cantidad,
+            tipo,
+            motivo,
+            created_at,
+            inventario (
+              nombre,
+              categoria
+            )
+          `)
+          .in('tipo', ['salida', 'entrada'])
+          .gte('created_at', fechaApertura);
+
+        if (!res.error) {
+          data = res.data || [];
+          lastError = null;
+          break;
+        }
+        lastError = res.error;
+      } catch (err) {
+        lastError = err;
+      }
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    }
+
+    if (lastError) {
+      console.error('Error fetching shift products sold summary (tras reintento):', lastError);
+      import('./systemLogService').then(({ systemLogService }) => {
+        systemLogService.log({
+          severity: 'WARN',
+          category: 'SUPABASE',
+          module: 'getShiftProductsSoldSummary',
+          message: `No se pudo obtener productos vendidos en el corte tras 2 intentos: ${lastError?.message || String(lastError)}`,
+          context: { fechaApertura },
+        });
+      }).catch(() => {});
       return [];
     }
 
