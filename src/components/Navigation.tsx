@@ -39,7 +39,7 @@ interface NavigationProps {
 const TAB_LABELS: Record<string, string> = {
   dashboard: 'Monitoreo',
   ingresos: 'Ingresos',
-  quick_presale: 'Órdenes / Preventa',
+  quick_presale: 'Preventa',
   pos: 'Tienda / POS',
   records: 'Registros',
   treasury: 'Caja / Ventas',
@@ -120,15 +120,6 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab,
               <div className={styles.tabTextGroup}>
                 <span className={styles.tabTitle}>Ingresos</span>
                 <span className={styles.tabSubtitle}>Nueva Venta y Tickets</span>
-              </div>
-            </button>
-          )}
-          {canSee('quick_presale') && (
-            <button className={`${styles.tab} ${activeTab === 'quick_presale' ? styles.active : ''}`} onClick={() => handleTabSelect('quick_presale')}>
-              <div className={styles.tabIcon}><FontAwesomeIcon icon={faClipboardList} /></div>
-              <div className={styles.tabTextGroup}>
-                <span className={styles.tabTitle}>Órdenes / Preventa</span>
-                <span className={styles.tabSubtitle}>Fila Rápida para Caja</span>
               </div>
             </button>
           )}
@@ -231,6 +222,48 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab,
                         <span>{pendingSync} pendientes</span>
                     </div>
                 </div>
+            )}
+
+            {canSee('quick_presale') && (
+                <button
+                    type="button"
+                    onClick={() => handleTabSelect('quick_presale')}
+                    style={{
+                        margin: '0.4rem 1rem',
+                        padding: '0.65rem 0.85rem',
+                        background: activeTab === 'quick_presale'
+                            ? 'linear-gradient(135deg, #c2410c 0%, #7c2d12 100%)'
+                            : 'linear-gradient(135deg, #ea580c 0%, #9a3412 100%)',
+                        border: activeTab === 'quick_presale' ? '1.5px solid #fdba74' : '1px solid #fb923c',
+                        borderRadius: '10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.65rem',
+                        cursor: 'pointer',
+                        color: '#ffffff',
+                        boxShadow: activeTab === 'quick_presale'
+                            ? '0 0 0 2px rgba(251, 146, 60, 0.35), 0 4px 12px rgba(234, 88, 12, 0.35)'
+                            : '0 2px 6px rgba(154, 52, 18, 0.25)',
+                        transition: 'all 0.2s ease'
+                    }}
+                >
+                    <div style={{
+                        width: '30px',
+                        height: '30px',
+                        borderRadius: '8px',
+                        background: 'rgba(255, 255, 255, 0.16)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#fed7aa'
+                    }}>
+                        <FontAwesomeIcon icon={faClipboardList} />
+                    </div>
+                    <div style={{ textAlign: 'left', display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 700, lineHeight: 1.1 }}>Preventa</span>
+                        <span style={{ fontSize: '0.68rem', color: '#ffedd5' }}>Fila rápida para caja</span>
+                    </div>
+                </button>
             )}
 
             {userRole === 'admin' && (
@@ -432,6 +465,48 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab,
           </div>
           <div className={styles.tabs}>{navItems}</div>
           
+          {canSee('quick_presale') && (
+              <button
+                  type="button"
+                  onClick={() => handleTabSelect('quick_presale')}
+                  style={{
+                      margin: '0.4rem 1rem',
+                      padding: '0.65rem 0.85rem',
+                      background: activeTab === 'quick_presale'
+                          ? 'linear-gradient(135deg, #c2410c 0%, #7c2d12 100%)'
+                          : 'linear-gradient(135deg, #ea580c 0%, #9a3412 100%)',
+                      border: activeTab === 'quick_presale' ? '1.5px solid #fdba74' : '1px solid #fb923c',
+                      borderRadius: '10px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.65rem',
+                      cursor: 'pointer',
+                      color: '#ffffff',
+                      boxShadow: activeTab === 'quick_presale'
+                          ? '0 0 0 2px rgba(251, 146, 60, 0.35), 0 4px 12px rgba(234, 88, 12, 0.35)'
+                          : '0 2px 6px rgba(154, 52, 18, 0.25)',
+                      transition: 'all 0.2s ease'
+                  }}
+              >
+                  <div style={{
+                      width: '30px',
+                      height: '30px',
+                      borderRadius: '8px',
+                      background: 'rgba(255, 255, 255, 0.16)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#fed7aa'
+                  }}>
+                      <FontAwesomeIcon icon={faClipboardList} />
+                  </div>
+                  <div style={{ textAlign: 'left', display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ fontSize: '0.82rem', fontWeight: 700, lineHeight: 1.1 }}>Preventa</span>
+                      <span style={{ fontSize: '0.68rem', color: '#ffedd5' }}>Fila rápida para caja</span>
+                  </div>
+              </button>
+          )}
+
           {userRole === 'admin' && (
               <button 
                   type="button"

@@ -321,7 +321,7 @@ export const QuickPresale: React.FC<QuickPresaleProps> = ({ user, onCancel }) =>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <h1 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <FontAwesomeIcon icon={faClipboardList} style={{ color: '#2563eb' }} /> Órdenes de Venta / Preventa
+            <FontAwesomeIcon icon={faClipboardList} style={{ color: '#ea580c' }} /> Preventa
           </h1>
           <p style={{ margin: '0.25rem 0 0', fontSize: '0.9rem', color: '#64748b' }}>
             Levanta la orden desde fila para que caja solo ejecute el cobro.
