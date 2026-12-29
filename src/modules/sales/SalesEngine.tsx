@@ -688,12 +688,27 @@ export const SalesEngine: React.FC<SalesEngineProps> = ({ user, reentryData, onC
                                         <div className={styles.resInfo}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                                                 <strong>{res.childName || res.name}</strong>
+                                                <span style={{
+                                                    fontSize: '0.6rem',
+                                                    fontWeight: 800,
+                                                    padding: '1px 6px',
+                                                    borderRadius: '4px',
+                                                    letterSpacing: '0.03em',
+                                                    background: res.type === 'tutor' ? '#ede9fe' : '#fef3c7',
+                                                    color: res.type === 'tutor' ? '#5b21b6' : '#92400e',
+                                                    border: `1px solid ${res.type === 'tutor' ? '#ddd6fe' : '#fde68a'}`
+                                                }}>
+                                                    {res.type === 'tutor' ? 'TUTOR' : 'NIÑO'}
+                                                </span>
                                                 <span style={{ fontSize: '0.6rem', color: '#1e40af', background: '#dbeafe', padding: '1px 5px', borderRadius: '4px', fontWeight: 800 }}>
                                                     #{ (res.childId || res.id).substring(0,8).toUpperCase() }
                                                 </span>
                                                 {res.observaciones && <span style={{ background: '#f1f5f9', color: '#475569', padding: '2px 6px', borderRadius: '4px', fontSize: '0.6rem', fontWeight: 700 }} title={res.observaciones}><FontAwesomeIcon icon={faEdit} style={{ marginRight: '3px' }} /> OBS</span>}
                                             </div>
-                                            <span className={styles.phoneBadge}><FontAwesomeIcon icon={faPhone} /> {res.phone ? formatDisplayPhone(res.phone) : 'Sin WhatsApp'}</span>
+                                            <span className={styles.phoneBadge}>
+                                                <FontAwesomeIcon icon={faPhone} /> {res.phone ? formatDisplayPhone(res.phone) : 'Sin WhatsApp'}
+                                                {res.type === 'child' && res.name ? ` · Tutor: ${res.name}` : ''}
+                                            </span>
                                         </div>
                                         <div className={styles.resStats}>
                                             <span className={styles.visits}>{res.visitsCount} Visitas</span>
