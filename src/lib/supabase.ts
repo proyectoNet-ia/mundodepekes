@@ -207,9 +207,13 @@ const proxySupabaseFrom = (table: string) => {
             } else if (f.type === 'in') {
               resultData = resultData.filter((r: any) => Array.isArray(f.val) && f.val.includes(r[f.field]));
             } else if (f.type === 'gte') {
-              resultData = resultData.filter((r: any) => r[f.field] >= f.val);
+              if (f.val !== undefined && f.val !== null) {
+                resultData = resultData.filter((r: any) => r[f.field] != null && r[f.field] >= f.val);
+              }
             } else if (f.type === 'lte') {
-              resultData = resultData.filter((r: any) => r[f.field] <= f.val);
+              if (f.val !== undefined && f.val !== null) {
+                resultData = resultData.filter((r: any) => r[f.field] != null && r[f.field] <= f.val);
+              }
             }
           });
 
@@ -242,6 +246,7 @@ const proxySupabaseFrom = (table: string) => {
               id: item.id || `mock-uuid-${Math.random().toString(36).substr(2, 9)}`,
               created_at: new Date().toISOString(),
               ...(table === 'transacciones' ? { fecha: new Date().toISOString(), estado: 'pagado' } : {}),
+              ...(table === 'arqueos_caja' ? { fecha_apertura: new Date().toISOString() } : {}),
               ...item
             };
             

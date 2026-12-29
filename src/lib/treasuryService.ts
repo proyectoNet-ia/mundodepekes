@@ -126,7 +126,8 @@ export const openCash = async (montoInicial: number): Promise<CashSession> => {
     .from('arqueos_caja')
     .insert({
       monto_inicial: montoInicial,
-      estado: 'abierta'
+      estado: 'abierta',
+      fecha_apertura: new Date().toISOString()
     })
     .select()
     .single();
@@ -184,12 +185,20 @@ export const getTransactionsSummary = async (since: string, arqueoId?: string) =
     cancelados_count: 0
   };
 
-  // Cargar transacciones (pagadas y canceladas)
-  const { data: trans, error: tError } = await supabase
+  // Cargar transacciones (pagadas y canceladas) del turno
+  // Cuando se filtra por arqueo_id no restringimos por fecha >= since para incluir anticipos/abonos
+  // cobrados el mismo día antes de abrir el turno y vinculados automáticamente al arqueo.
+  let transQuery = supabase
     .from('transacciones')
-    .select('total, metodo_pago, estado')
-    .eq('arqueo_id', arqueoId)
-    .gte('fecha', since);
+    .select('total, metodo_pago, estado');
+
+  if (arqueoId) {
+    transQuery = transQuery.eq('arqueo_id', arqueoId);
+  } else if (since) {
+    transQuery = transQuery.gte('fecha', since);
+  }
+
+  const { data: trans, error: tError } = await transQuery;
 
   if (tError) throw tError;
 

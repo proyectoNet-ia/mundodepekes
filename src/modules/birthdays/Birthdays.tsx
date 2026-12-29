@@ -980,23 +980,31 @@ export const Birthdays: React.FC<Props> = ({ user, onCancel, initialSelectedId, 
       });
   };
 
+  const MIN_NINOS_PAQUETE = 10;
+
+  const getCostoAcumuladoMinimo = () => {
+      if (!selectedEvento) return { total: 0, esMinimo: false, faltantes: 0 };
+      const sumRegistrados = ninosCumple.reduce((sum, n) => sum + (n.costo_unitario ?? selectedEvento.precio_por_nino), 0);
+      const faltantes = Math.max(0, MIN_NINOS_PAQUETE - ninosCumple.length);
+      return {
+          total: sumRegistrados + (faltantes * selectedEvento.precio_por_nino),
+          esMinimo: faltantes > 0,
+          faltantes
+      };
+  };
+
   const calcularSubtotalNinos = () => {
       if (!selectedEvento) return 0;
-      let subtotal = 0;
+      const cobradosMinimo = Math.max(MIN_NINOS_PAQUETE, totalNinos, ninosCumple.length);
       if (ninosCumple.length > 0) {
-          subtotal += ninosCumple.reduce((sum, n) => {
+          const sumRegistrados = ninosCumple.reduce((sum, n) => {
               const cost = n.costo_unitario ?? selectedEvento.precio_por_nino;
               return sum + cost;
           }, 0);
-          
-          if (totalNinos > ninosCumple.length) {
-              const extraKids = totalNinos - ninosCumple.length;
-              subtotal += extraKids * selectedEvento.precio_por_nino;
-          }
-      } else {
-          subtotal += totalNinos * selectedEvento.precio_por_nino;
+          const extraKids = Math.max(0, cobradosMinimo - ninosCumple.length);
+          return sumRegistrados + (extraKids * selectedEvento.precio_por_nino);
       }
-      return subtotal;
+      return cobradosMinimo * selectedEvento.precio_por_nino;
   };
 
   const getDesglosePagosPrevios = () => {
@@ -1642,7 +1650,9 @@ loadData();
                 <div style={{ padding: '1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc' }}>
                     <div>
                         <h2 style={{ margin: 0, fontSize: '1.4rem', color: '#0f172a', fontWeight: 'bold' }}>Gestión: {selectedEvento.nombre_festejado}</h2>
-                        <span style={{ fontSize: '0.85rem', color: '#64748b' }}>Tutor: {selectedEvento.nombre_cliente} | Anticipo: ${selectedEvento.anticipo_pagado} | Pekes Ingresados: {ninosCumple.length} | Costo Acumulado: ${ninosCumple.reduce((sum, n) => sum + (n.costo_unitario ?? selectedEvento.precio_por_nino), 0).toFixed(2)}</span>
+                        <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                            Tutor: {selectedEvento.nombre_cliente} | Anticipo: ${selectedEvento.anticipo_pagado} | Pekes Ingresados: {ninosCumple.length} | Costo Acumulado: ${getCostoAcumuladoMinimo().total.toFixed(2)}{getCostoAcumuladoMinimo().esMinimo ? ' (mín. 10)' : ''}
+                        </span>
                     </div>
                     <button onClick={() => setSelectedEvento(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.2rem', color: '#64748b' }}><FontAwesomeIcon icon={faTimes} /></button>
                 </div>
@@ -2316,7 +2326,7 @@ loadData();
                                                 </div>
                                                 <div style={{ background: '#f1f5f9', padding: '0.5rem 0.75rem', display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 'bold', borderTop: '1px solid #e2e8f0', color: '#334155' }}>
                                                     <span>Total Invitados: {ninosCumple.length}</span>
-                                                    <span>Costo Acumulado: ${ninosCumple.reduce((sum, n) => sum + (n.costo_unitario ?? selectedEvento.precio_por_nino), 0).toFixed(2)}</span>
+                                                    <span>Costo Acumulado: ${getCostoAcumuladoMinimo().total.toFixed(2)}{getCostoAcumuladoMinimo().esMinimo ? ' (mín. 10)' : ''}</span>
                                                 </div>
                                             </div>
                                         )}
@@ -2470,12 +2480,15 @@ loadData();
                             <div style={{ background: '#f8fafc', padding: '1.5rem', borderRadius: '12px', border: '2px solid #16a34a' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                                     <span style={{ color: '#64748b' }}>
-                                        {ninosCumple.length > 0 
-                                            ? totalNinos > ninosCumple.length 
-                                                ? `Costo Niños (${ninosCumple.length} en lista + ${totalNinos - ninosCumple.length} extras a $${selectedEvento.precio_por_nino})`
-                                                : `Costo Niños (${ninosCumple.length} registrados)`
-                                            : `Costo Niños (${totalNinos} cobrados x $${selectedEvento.precio_por_nino})`
-                                        }
+                                        {(() => {
+                                            const cobrados = Math.max(MIN_NINOS_PAQUETE, totalNinos, ninosCumple.length);
+                                            if (ninosCumple.length > 0) {
+                                                return cobrados > ninosCumple.length
+                                                    ? `Costo Niños (${ninosCumple.length} en lista + ${cobrados - ninosCumple.length} para mín./extras a $${selectedEvento.precio_por_nino})`
+                                                    : `Costo Niños (${ninosCumple.length} registrados)`;
+                                            }
+                                            return `Costo Niños (${cobrados} cobrados x $${selectedEvento.precio_por_nino}${totalNinos < MIN_NINOS_PAQUETE ? ' — mín. 10' : ''})`;
+                                        })()}
                                     </span>
                                     <strong>${calcularSubtotalNinos().toFixed(2)}</strong>
                                 </div>
@@ -2552,6 +2565,20 @@ loadData();
                                     <strong>TOTAL A PAGAR</strong>
                                     <strong style={{ color: '#16a34a' }}>${calcularTotalPagar().toFixed(2)}</strong>
                                 </div>
+                                {(() => {
+                                    const subtotalBruto = calcularSubtotalNinos() + extras.reduce((sum, e) => sum + (e.item.precio_venta * e.qty), 0);
+                                    const { totalDescontado } = getDesglosePagosPrevios();
+                                    const saldoAFavor = totalDescontado - subtotalBruto;
+                                    if (saldoAFavor > 0.009) {
+                                        return (
+                                            <div style={{ marginTop: '0.65rem', padding: '0.55rem 0.75rem', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.88rem', color: '#1d4ed8', fontWeight: 700 }}>
+                                                <span>Saldo a favor del cliente</span>
+                                                <span>${saldoAFavor.toFixed(2)}</span>
+                                            </div>
+                                        );
+                                    }
+                                    return null;
+                                })()}
                                 {metodoPagoLiquidacion === 'Mixto' && (Number(montoEfectivo) || 0) + (Number(montoTarjeta) || 0) !== calcularTotalPagar() && (
                                     <div style={{ color: '#ef4444', fontSize: '0.85rem', marginTop: '0.5rem', textAlign: 'right' }}>
                                         La suma de los montos debe ser exactamente ${calcularTotalPagar().toFixed(2)}. Diferencia: ${Math.abs(calcularTotalPagar() - ((Number(montoEfectivo) || 0) + (Number(montoTarjeta) || 0))).toFixed(2)}
