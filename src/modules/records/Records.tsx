@@ -279,25 +279,24 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
 
             rawPhones.forEach(full => {
                 let d = full.replace(/\D/g, '');
-                // Limpiar anomalía de doble LADA de México en la lectura
-                if (d.startsWith('5252') && d.length === 14) {
+                // Limpiar anomalía de doble/múltiple LADA de México en la lectura
+                while (d.startsWith('5252') && d.length > 12) {
                     d = d.substring(2);
                 }
 
-                if (full.startsWith('+')) {
-                    if (d.startsWith('52') && d.length === 12) {
-                        prefixes.push('+52');
-                        locals.push(d.substring(2));
-                    } else if (d.length > 10) {
-                        prefixes.push(`+${d.substring(0, d.length - 10)}`);
-                        locals.push(d.substring(d.length - 10));
-                    } else {
-                        prefixes.push('+52');
-                        locals.push(d);
-                    }
-                } else if (d.length === 10) {
+                if (d.startsWith('52') && d.length === 12) {
                     prefixes.push('+52');
-                    locals.push(d);
+                    locals.push(d.substring(2));
+                } else if (d.startsWith('1') && d.length === 11) {
+                    prefixes.push('+1');
+                    locals.push(d.substring(1));
+                } else if (d.length > 10 && d.length <= 12) {
+                    prefixes.push(formatPrefix(`+${d.substring(0, d.length - 10)}`) || '+52');
+                    locals.push(d.substring(d.length - 10));
+                } else if (d.length > 12) {
+                    // Número corrupto/concatenado: nunca meter dígitos extra en el campo LADA
+                    prefixes.push('+52');
+                    locals.push(d.substring(d.length - 10));
                 } else {
                     prefixes.push('+52');
                     locals.push(d);
@@ -322,9 +321,10 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
                 }).eq('id', editItem.id);
             } else {
                 const fullPhones = editPhones.map((p, idx) => {
-                    if (!p) return null;
-                    const pref = editPrefixes[idx] || '+52';
-                    return `${pref}${p.replace(/\D/g, '')}`;
+                    const digits = p.replace(/\D/g, '').slice(-10);
+                    if (!digits) return null;
+                    const pref = formatPrefix(editPrefixes[idx] || '+52') || '+52';
+                    return `${pref}${digits}`;
                 }).filter(Boolean).join(', ');
 
                 await supabase.from('clientes').update({ nombre: editName, telefono: fullPhones }).eq('id', editItem.id);
