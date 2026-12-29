@@ -154,14 +154,16 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
                 console.error('Error fetching active sessions in records:', err);
             }
 
-            const isSearching = debouncedSearch.trim().length > 0;
+            const term = debouncedSearch.trim();
+            const isSearching = term.length > 0;
+            const searchWords = term.split(/\s+/).filter(Boolean);
             let results: RecordData[] = [];
             
             if (filter === 'all' || filter === 'tutors') {
-                const isHex = /^[0-9a-fA-F-]+$/.test(debouncedSearch);
+                const isHex = /^[0-9a-fA-F-]+$/.test(term);
                 let idFilter = '';
-                if (isHex && debouncedSearch.length >= 4) {
-                    const cleanHex = debouncedSearch.replace(/-/g, '').toLowerCase();
+                if (isHex && term.length >= 4) {
+                    const cleanHex = term.replace(/-/g, '').toLowerCase();
                     if (cleanHex.length <= 32) {
                         const minId = cleanHex.padEnd(32, '0').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
                         const maxId = cleanHex.padEnd(32, 'f').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
@@ -171,10 +173,21 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
 
                 let q = supabase.from('clientes').select('*, ninos(id, observaciones)', { count: 'exact' });
                 if (isSearching) {
-                    q = q.or(`nombre.ilike.%${debouncedSearch}%,id.filter.ilike.%${debouncedSearch}%${idFilter}`);
+                    if (idFilter) {
+                        q = q.or(`nombre.ilike.%${term}%,telefono.ilike.%${term}%${idFilter}`);
+                    } else if (searchWords.length === 1) {
+                        q = q.or(`nombre.ilike.%${searchWords[0]}%,telefono.ilike.%${searchWords[0]}%`);
+                    } else {
+                        searchWords.forEach(w => {
+                            q = q.ilike('nombre', `%${w}%`);
+                        });
+                    }
                 }
                 
-                const { data: clients, count } = await q.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1).order('nombre');
+                const { data: clients, count, error: clientsErr } = await q.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1).order('nombre');
+                if (clientsErr) {
+                    console.error('Error buscando tutores:', clientsErr);
+                }
                 
                 if (clients && clients.length > 0) {
                     results = [...results, ...clients.map(c => {
@@ -193,15 +206,15 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
                             visits: c.visitas_acumuladas || 0
                         };
                     })];
-                    if (filter === 'tutors') setTotal(count || 0);
                 }
+                if (filter === 'tutors') setTotal(count || 0);
             }
 
             if (filter === 'all' || filter === 'children') {
-                const isHex = /^[0-9a-fA-F-]+$/.test(debouncedSearch);
+                const isHex = /^[0-9a-fA-F-]+$/.test(term);
                 let idFilter = '';
-                if (isHex && debouncedSearch.length >= 4) {
-                    const cleanHex = debouncedSearch.replace(/-/g, '').toLowerCase();
+                if (isHex && term.length >= 4) {
+                    const cleanHex = term.replace(/-/g, '').toLowerCase();
                     if (cleanHex.length <= 32) {
                         const minId = cleanHex.padEnd(32, '0').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
                         const maxId = cleanHex.padEnd(32, 'f').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
@@ -211,10 +224,21 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
 
                 let q = supabase.from('ninos').select('*, clientes(nombre, telefono)', { count: 'exact' });
                 if (isSearching) {
-                    q = q.or(`nombre.ilike.%${debouncedSearch}%${idFilter}`);
+                    if (idFilter) {
+                        q = q.or(`nombre.ilike.%${term}%${idFilter}`);
+                    } else if (searchWords.length === 1) {
+                        q = q.ilike('nombre', `%${searchWords[0]}%`);
+                    } else {
+                        searchWords.forEach(w => {
+                            q = q.ilike('nombre', `%${w}%`);
+                        });
+                    }
                 }
                 
-                const { data: children, count } = await q.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1).order('nombre');
+                const { data: children, count, error: childrenErr } = await q.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1).order('nombre');
+                if (childrenErr) {
+                    console.error('Error buscando niños:', childrenErr);
+                }
                 
                 if (children && children.length > 0) {
                     results = [...results, ...children.map(c => ({
@@ -227,8 +251,8 @@ export const Records: React.FC<RecordsProps> = ({ onEntry }) => {
                         tutorPhone: c.clientes?.telefono,
                         observations: c.observaciones
                     }))];
-                    if (filter === 'children') setTotal(count || 0);
                 }
+                if (filter === 'children') setTotal(count || 0);
             }
 
             if (filter === 'all') setTotal(results.length);
