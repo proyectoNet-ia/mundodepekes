@@ -999,11 +999,20 @@ export const Birthdays: React.FC<Props> = ({ user, onCancel, initialSelectedId, 
       return subtotal;
   };
 
+  const getDesglosePagosPrevios = () => {
+      const anticipoAcumulado = Number(selectedEvento?.anticipo_pagado) || 0;
+      const totalAbonos = abonosEvento.reduce((sum, ab) => sum + (Number(ab.monto) || 0), 0);
+      const anticipoInicial = Math.max(0, anticipoAcumulado - totalAbonos);
+      const totalDescontado = Math.max(anticipoAcumulado, totalAbonos);
+      return { anticipoInicial, totalAbonos, totalDescontado };
+  };
+
   const calcularTotalPagar = () => {
       if (!selectedEvento) return 0;
       const subtotalNinos = calcularSubtotalNinos();
       const subtotalExtras = extras.reduce((sum, e) => sum + (e.item.precio_venta * e.qty), 0);
-      return Math.max(0, (subtotalNinos + subtotalExtras) - selectedEvento.anticipo_pagado);
+      const { totalDescontado } = getDesglosePagosPrevios();
+      return Math.max(0, (subtotalNinos + subtotalExtras) - totalDescontado);
   };
 
   const handleLiquidarFinal = async () => {
@@ -1106,7 +1115,7 @@ export const Birthdays: React.FC<Props> = ({ user, onCancel, initialSelectedId, 
                       paymentMethod: metodoPagoLiquidacion === 'Mixto' 
                           ? `Mixto (Efe: $${montoEfectivo} Tar: $${montoTarjeta})` 
                           : metodoPagoLiquidacion,
-                      mensaje: `Liquidacion de evento de ${selectedEvento.nombre_festejado}\nAnticipo Aplicado: -$${selectedEvento.anticipo_pagado.toFixed(2)}\nCobrado Hoy: $${total_final.toFixed(2)}\n¡Gracias por celebrar con nosotros!`
+                      mensaje: `Liquidacion de evento de ${selectedEvento.nombre_festejado}\nAnticipo y Abonos Aplicados: -$${getDesglosePagosPrevios().totalDescontado.toFixed(2)}\nCobrado Hoy: $${total_final.toFixed(2)}\n¡Gracias por celebrar con nosotros!`
                   };
 
                   const original = PrinterService.formatEpsonTicket(ticketData as any, false);
@@ -2476,10 +2485,41 @@ loadData();
                                         <strong>${extras.reduce((sum, e) => sum + (e.item.precio_venta * e.qty), 0)}</strong>
                                     </div>
                                 )}
-                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', color: '#ef4444' }}>
-                                    <span>Anticipo Pagado</span>
-                                    <strong>- ${selectedEvento.anticipo_pagado}</strong>
-                                </div>
+                                {(() => {
+                                    const { anticipoInicial, totalAbonos, totalDescontado } = getDesglosePagosPrevios();
+                                    return (
+                                        <>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', color: '#ef4444' }}>
+                                                <span>{abonosEvento.length > 0 ? 'Anticipo Inicial' : 'Anticipo Pagado'}</span>
+                                                <strong>- ${anticipoInicial.toFixed(2)}</strong>
+                                            </div>
+                                            {abonosEvento.length > 0 && (
+                                                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '0.55rem 0.7rem', marginBottom: '0.55rem' }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#dc2626', fontWeight: 700, fontSize: '0.88rem', marginBottom: '0.3rem' }}>
+                                                        <span>Abonos Registrados ({abonosEvento.length})</span>
+                                                        <strong>- ${totalAbonos.toFixed(2)}</strong>
+                                                    </div>
+                                                    <div style={{ display: 'grid', gap: '0.2rem' }}>
+                                                        {abonosEvento.map(ab => (
+                                                            <div key={ab.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: '#7f1d1d' }}>
+                                                                <span style={{ textTransform: 'capitalize' }}>
+                                                                    {new Date(ab.created_at).toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })} · {ab.metodo_pago}{ab.notas ? ` (${ab.notas})` : ''}
+                                                                </span>
+                                                                <span>- ${Number(ab.monto).toFixed(2)}</span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
+                                            {abonosEvento.length > 0 && (
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', color: '#b91c1c', fontSize: '0.9rem', fontWeight: 700 }}>
+                                                    <span>Total Descontado (Anticipo + Abonos)</span>
+                                                    <strong>- ${totalDescontado.toFixed(2)}</strong>
+                                                </div>
+                                            )}
+                                        </>
+                                    );
+                                })()}
                                 <div style={{ borderTop: '1px solid #cbd5e1', margin: '1rem 0' }}></div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                                     <span style={{ fontWeight: 'bold', color: '#64748b' }}>Método de Pago Final</span>

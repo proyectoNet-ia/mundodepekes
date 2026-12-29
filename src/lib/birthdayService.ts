@@ -331,7 +331,10 @@ export const birthdayService = {
             .single();
 
         if (fetchErr) throw fetchErr;
-        const nuevoTotalAnticipo = Number(((Number(currentEv?.anticipo_pagado) || 0) + monto).toFixed(2));
+        const baseAnticipo = currentEv && currentEv.anticipo_pagado !== undefined
+            ? Number(currentEv.anticipo_pagado) || 0
+            : Number(params.evento.anticipo_pagado) || 0;
+        const nuevoTotalAnticipo = Number((baseAnticipo + monto).toFixed(2));
 
         // 3. Actualizar el total acumulado en eventos_cumpleanos
         const { data: updatedEv, error: updErr } = await supabase
@@ -367,8 +370,14 @@ export const birthdayService = {
             abono = abonoData as AbonoCumpleanos;
         }
 
+        const eventoActualizado: Cumpleanos = {
+            ...params.evento,
+            ...(updatedEv || {}),
+            anticipo_pagado: nuevoTotalAnticipo
+        };
+
         return {
-            evento: updatedEv as Cumpleanos,
+            evento: eventoActualizado,
             abono,
             transaccionId: tx.id,
             arqueoId: tx.arqueoId,

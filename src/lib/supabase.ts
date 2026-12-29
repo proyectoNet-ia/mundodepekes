@@ -99,6 +99,7 @@ const proxySupabaseFrom = (table: string) => {
   const filters: { type: string; field: string; val: any }[] = [];
   let limitVal: number | null = null;
   let orderVal: { field: string; ascending: boolean } | null = null;
+  let singleMode: 'none' | 'single' | 'maybeSingle' = 'none';
 
   const builder = {
     insert: (data: any) => {
@@ -172,8 +173,14 @@ const proxySupabaseFrom = (table: string) => {
       limitVal = val;
       return builder;
     },
-    single: () => builder,
-    maybeSingle: () => builder,
+    single: () => {
+      singleMode = 'single';
+      return builder;
+    },
+    maybeSingle: () => {
+      singleMode = 'maybeSingle';
+      return builder;
+    },
     
     then: async (onfulfilled: any) => {
       try {
@@ -220,6 +227,10 @@ const proxySupabaseFrom = (table: string) => {
           if (limitVal !== null) {
             resultData = resultData.slice(0, limitVal);
           }
+
+          if (singleMode === 'single' || singleMode === 'maybeSingle') {
+            resultData = resultData[0] ?? null;
+          }
         }
         
         else if (queryAction === 'insert' || queryAction === 'upsert') {
@@ -230,6 +241,7 @@ const proxySupabaseFrom = (table: string) => {
             const newItem = {
               id: item.id || `mock-uuid-${Math.random().toString(36).substr(2, 9)}`,
               created_at: new Date().toISOString(),
+              ...(table === 'transacciones' ? { fecha: new Date().toISOString(), estado: 'pagado' } : {}),
               ...item
             };
             
@@ -259,6 +271,7 @@ const proxySupabaseFrom = (table: string) => {
             }
           }
           
+          const updatedRows: any[] = [];
           mockRows = mockRows.map(r => {
             let matches = true;
             filters.forEach(f => {
@@ -267,13 +280,19 @@ const proxySupabaseFrom = (table: string) => {
             });
             
             if (matches) {
-              return { ...r, ...updateData };
+              const updated = { ...r, ...updateData };
+              updatedRows.push(updated);
+              return updated;
             }
             return r;
           });
           
           setMockRows(mockRows);
-          resultData = updateData;
+          if (singleMode === 'single' || singleMode === 'maybeSingle') {
+            resultData = updatedRows[0] ?? null;
+          } else {
+            resultData = updatedRows;
+          }
         }
         
         else if (queryAction === 'delete') {
